@@ -77,6 +77,8 @@ constructor(saveData) {
     this._reelIndex = 0;
     this._ambience = {};       // id -> { audio, fadingOut, isStillActive, _onEnded }
     this._oneshots = new Set(); // track all fire-and-forget Audio elements
+    this._menuPulseAnalyzer = null;
+    this._menuPulseFreqData = null;
     this._visibilityPausedAudio = new Set();
     this._backgrounded = !!document.hidden;
     this._pauseForBackground = () => {
@@ -120,21 +122,24 @@ _resumeVisibilityPausedAudio() {
 
 
 getMenuAnalyzer() {
-    // Only ever route a menu track through the spectrum analyzer. A stale
-    // deferred call must not capture the game loop and silence it.
+    // Keep this analyser dedicated to the menu spectrum. Its 256-point FFT
+    // and FPS-based smoothing are the original visualizer settings.
     const audio = MENU_MUSIC_IDS.map(id => this._loops[id]).find(Boolean);
-
     if (!audio) return null;
 
     if (this._menuAnalyzerSource && this._menuAnalyzerAudio !== audio) {
         try { this._menuAnalyzerSource.disconnect(); } catch(e) {}
+        try { this._menuAnalyzer?.disconnect(); } catch(e) {}
+        try { this._menuPulseAnalyzer?.disconnect(); } catch(e) {}
         this._menuAnalyzerSource = null;
         this._menuAnalyzer = null;
+        this._menuPulseAnalyzer = null;
         this._menuFreqData = null;
+        this._menuPulseFreqData = null;
         this._menuAnalyzerAudio = null;
     }
 
-    if (this._menuAnalyzer && this._menuAnalyzerSource) {
+    if (this._menuAnalyzer && this._menuAnalyzerSource && this._menuPulseAnalyzer) {
         return this._menuAnalyzer;
     }
 
@@ -145,36 +150,58 @@ getMenuAnalyzer() {
         if (this._audioCtx.state === 'suspended') this._audioCtx.resume();
 
         const source = this._audioCtx.createMediaElementSource(audio);
-        const analyzer = this._audioCtx.createAnalyser();
-        // More bass resolution and faster response are required for distinct
-        // kick pulses. The spectrum bars smooth their own visual output.
-        analyzer.fftSize = 2048;
-        analyzer.smoothingTimeConstant = 0.22;
+        const spectrumAnalyzer = this._audioCtx.createAnalyser();
+        spectrumAnalyzer.fftSize = 256;
+        const specFps = this.saveData.graphics?.spectrumFps ?? 30;
+        spectrumAnalyzer.smoothingTimeConstant = Math.max(0.1, Math.min(0.95, specFps / 75));
 
-        source.connect(analyzer);
-        analyzer.connect(this._audioCtx.destination);
+        // A separate high-resolution analyser drives only the camera pulse.
+        // AnalyserNodes pass audio through, so the serial chain preserves the
+        // original music output level while keeping the spectrum data unchanged.
+        const pulseAnalyzer = this._audioCtx.createAnalyser();
+        pulseAnalyzer.fftSize = 2048;
+        pulseAnalyzer.smoothingTimeConstant = 0.12;
+
+        source.connect(spectrumAnalyzer);
+        spectrumAnalyzer.connect(pulseAnalyzer);
+        pulseAnalyzer.connect(this._audioCtx.destination);
 
         this._menuAnalyzerAudio = audio;
         this._menuAnalyzerSource = source;
-        this._menuAnalyzer = analyzer;
-        this._menuFreqData = new Uint8Array(analyzer.frequencyBinCount);
+        this._menuAnalyzer = spectrumAnalyzer;
+        this._menuFreqData = new Uint8Array(spectrumAnalyzer.frequencyBinCount);
+        this._menuPulseAnalyzer = pulseAnalyzer;
+        this._menuPulseFreqData = new Uint8Array(pulseAnalyzer.frequencyBinCount);
 
-        return analyzer;
+        return spectrumAnalyzer;
     } catch(e) {
+        console.warn('[VoidHop Audio] Could not create menu analyzers:', e);
         return null;
     }
 }
 
+getMenuPulseAnalyzer() {
+    if (!this._menuPulseAnalyzer) this.getMenuAnalyzer();
+    return this._menuPulseAnalyzer || null;
+}
+
 updateAnalyzerSmoothing() {
     if (!this._menuAnalyzer) return;
-    // Keep beat detection responsive even when the visualizer FPS is changed.
-    this._menuAnalyzer.smoothingTimeConstant = 0.22;
+    const specFps = this.saveData.graphics?.spectrumFps ?? 30;
+    this._menuAnalyzer.smoothingTimeConstant = Math.max(0.1, Math.min(0.95, specFps / 75));
 }
 
 getMenuFrequencyData() {
     if (!this._menuAnalyzer || !this._menuFreqData) return null;
     this._menuAnalyzer.getByteFrequencyData(this._menuFreqData);
     return this._menuFreqData;
+}
+
+getMenuPulseFrequencyData() {
+    const analyzer = this.getMenuPulseAnalyzer();
+    if (!analyzer || !this._menuPulseFreqData) return null;
+    analyzer.getByteFrequencyData(this._menuPulseFreqData);
+    return this._menuPulseFreqData;
 }
 
 cleanupMenuAnalyzer() {
@@ -185,8 +212,13 @@ cleanupMenuAnalyzer() {
     if (this._menuAnalyzer) {
         try { this._menuAnalyzer.disconnect(); } catch(e) {}
     }
+    if (this._menuPulseAnalyzer) {
+        try { this._menuPulseAnalyzer.disconnect(); } catch(e) {}
+    }
     this._menuAnalyzer = null;
+    this._menuPulseAnalyzer = null;
     this._menuFreqData = null;
+    this._menuPulseFreqData = null;
     this._menuAnalyzerAudio = null;
 }
 

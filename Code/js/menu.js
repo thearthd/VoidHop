@@ -440,10 +440,8 @@ _updateFlybyObjects(dt, energy) {
 _updateCameraBeatPulse(dt) {
     // The menu song can finish loading after Menu.show()'s initial analyzer
     // attempt. Keep retrying until the actual playing menu track is connected.
-    if (!this._specAnalyzer) {
-        this._specAnalyzer = this.audio?.getMenuAnalyzer?.() || null;
-    }
-    const analyzer = this._specAnalyzer;
+    const analyzer = this.audio?.getMenuPulseAnalyzer?.() || null;
+    this._cameraPulseAnalyzer = analyzer;
 
     if (!analyzer) {
         this._cameraBeatPulse *= Math.exp(-dt * 4.5);
@@ -484,9 +482,9 @@ _updateCameraBeatPulse(dt) {
         // Frequency-based response below remains available if waveform reads fail.
     }
 
-    const data = this.audio?.getMenuFrequencyData?.();
+    const data = this.audio?.getMenuPulseFrequencyData?.();
     if (!data || data.length < 18) {
-        const rmsTarget = Math.max(0, Math.min(1, (rms - 0.006) / 0.075));
+        const rmsTarget = Math.max(0, Math.min(1, (rms - 0.009) / 0.13));
         const rmsAlpha = 1 - Math.exp(-dt * (rmsTarget > this._cameraRmsEnvelope ? 22 : 5));
         this._cameraRmsEnvelope += (rmsTarget - this._cameraRmsEnvelope) * rmsAlpha;
         this._cameraAudioDrive = this._cameraRmsEnvelope;
@@ -512,7 +510,7 @@ _updateCameraBeatPulse(dt) {
 
     const bass = bassSum / Math.max(0.001, weightSum);
     const flux = fluxSum / (lastBin - firstBin + 1);
-    const rmsTarget = Math.max(0, Math.min(1, (rms - 0.006) / 0.075));
+    const rmsTarget = Math.max(0, Math.min(1, (rms - 0.009) / 0.13));
     const rmsAlpha = 1 - Math.exp(-dt * (rmsTarget > this._cameraRmsEnvelope ? 22 : 5));
     this._cameraRmsEnvelope += (rmsTarget - this._cameraRmsEnvelope) * rmsAlpha;
 
@@ -533,16 +531,16 @@ _updateCameraBeatPulse(dt) {
 
     // Keep a musical low-end drive at all times, with additional pulses for
     // actual kick transients. This is deliberately not a hard beat threshold.
-    const bassDrive = Math.max(0, Math.min(1, (this._cameraBassEnvelope - 0.025) * 2.4));
-    const bassAccent = Math.max(0, this._cameraBassEnvelope - this._cameraBassBaseline * 0.90);
-    const transient = Math.max(0, Math.min(1, bassAccent * 12 + flux * 22));
+    const bassDrive = Math.max(0, Math.min(1, (this._cameraBassEnvelope - 0.035) * 2.0));
+    const bassAccent = Math.max(0, this._cameraBassEnvelope - this._cameraBassBaseline * 0.84);
+    const transient = Math.max(0, Math.min(1, bassAccent * 15 + flux * 30));
     this._cameraBeatPulse = Math.max(
         transient,
-        this._cameraBeatPulse * Math.exp(-dt * 4.2)
+        this._cameraBeatPulse * Math.exp(-dt * 5.2)
     );
 
-    const driveTarget = Math.max(this._cameraRmsEnvelope * 0.78, bassDrive * 0.72);
-    const driveAlpha = 1 - Math.exp(-dt * (driveTarget > this._cameraAudioDrive ? 12 : 4));
+    const driveTarget = Math.max(this._cameraRmsEnvelope * 0.58, bassDrive * 0.58);
+    const driveAlpha = 1 - Math.exp(-dt * (driveTarget > this._cameraAudioDrive ? 15 : 4.5));
     this._cameraAudioDrive += (driveTarget - this._cameraAudioDrive) * driveAlpha;
 }
 
@@ -555,20 +553,22 @@ _updateSceneDynamics(dt) {
     // change. No vertical movement or rotation. Audio controls both the steady
     // groove and the sharper bass-hit accents.
     if (this._camera?.camera) {
-        const pulseTarget = Math.max(0.06, Math.min(1,
-            0.10 + this._cameraAudioDrive * 0.48 + this._cameraBeatPulse * 0.58
+        const pulseTarget = Math.max(0.035, Math.min(0.82,
+            0.045 + this._cameraAudioDrive * 0.24 + this._cameraBeatPulse * 0.68
         ));
-        const pulseRate = pulseTarget > this._cameraPulse ? 24 : 5.2;
+        const pulseRate = pulseTarget > this._cameraPulse ? 28 : 6.8;
         const pulseAlpha = 1 - Math.exp(-safeDt * pulseRate);
         this._cameraPulse += (pulseTarget - this._cameraPulse) * pulseAlpha;
 
-        const zoomDistance = 0.08 + this._cameraPulse * 2.25;
+        // Keep the effect as a short, readable dolly pulse. No second FOV zoom:
+        // this avoids the overly close framing from stacking two zoom methods.
+        const zoomDistance = 0.025 + this._cameraPulse * 0.72;
         this._camera.setPosition(
             this._cameraBasePosition.x,
             this._cameraBasePosition.y,
             this._cameraBasePosition.z - zoomDistance
         );
-        this._camera.camera.fov = this._cameraBaseFov - this._cameraPulse * 8.0;
+        this._camera.camera.fov = this._cameraBaseFov;
     }
 
     const ballY = 1.05 + Math.sin(this._t * 1.1) * 0.22;
