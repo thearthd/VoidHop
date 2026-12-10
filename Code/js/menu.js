@@ -31,6 +31,12 @@ this._entities = new EntityPool();
         this._cameraBaseFov = 55;
         this._cameraBasePosition = new pc.Vec3(-1.5, 2.5, 10);
         this._cameraPulse = 0;
+        this._cameraBassEnvelope = 0;
+        this._cameraBassBaseline = 0;
+        this._cameraBeatPulse = 0;
+        this._cameraAudioDrive = 0;
+        this._cameraPreviousBins = new Float32Array(32);
+        this._cameraPulsePrimed = false;
     }
 
 show(assets) {
@@ -118,6 +124,13 @@ applyGraphicsSettings() {
     this._streakMaterials = [];
     this._flybySpawnTimer = 0.35;
     this._audioEnergy = 0;
+    this._cameraPulse = 0;
+    this._cameraBassEnvelope = 0;
+    this._cameraBassBaseline = 0;
+    this._cameraBeatPulse = 0;
+    this._cameraAudioDrive = 0;
+    this._cameraPreviousBins = new Float32Array(32);
+    this._cameraPulsePrimed = false;
     this._setupScene(this._lastAssets);
 }
 
@@ -143,8 +156,8 @@ _buildSpectrumVisualizer() {
     const specLight = new pc.Entity('spec_light');
     specLight.addComponent('light', {
         type:        'point',
-        color:       new pc.Color(0.4, 0.0, 1.0),
-        intensity:   1.8,
+        color:       new pc.Color(0.24, 0.18, 0.78),
+        intensity:   0.5,
         range:       10,
         castShadows: false,
     });
@@ -366,7 +379,7 @@ _spawnFlybyObject() {
         const y = -5.5 + Math.random() * 12;
         const z = -9 - Math.random() * 7;
         const rx = type === 'spaceship' ? 0 : (Math.random() - 0.5) * 14;
-        let ry = type === 'spaceship' ? -90 : (Math.random() - 0.5) * 14;
+        let ry = type === 'spaceship' ? 180 : (Math.random() - 0.5) * 14;
         const rz = type === 'spaceship' ? 0 : (Math.random() - 0.5) * 14;
         entity.setLocalScale(scale, scale, scale);
         entity.setPosition(x, y, z);
@@ -418,21 +431,84 @@ _updateFlybyObjects(dt, energy) {
     }
 }
 
+_updateCameraBeatPulse(dt) {
+    const data = this._specAnalyzer ? this.audio.getMenuFrequencyData() : null;
+    if (!data || data.length < 18) {
+        this._cameraBeatPulse *= Math.exp(-dt * 5.5);
+        this._cameraAudioDrive += (0 - this._cameraAudioDrive) * (1 - Math.exp(-dt * 3));
+        return;
+    }
+
+    // With a 2048-point FFT, bins 1-16 cover the kick/bass band. Spectral
+    // flux catches the attack; the slower baseline distinguishes hits from
+    // the song's average loudness.
+    let bassSum = 0;
+    let weightSum = 0;
+    let fluxSum = 0;
+    const firstBin = 1;
+    const lastBin = 16;
+
+    for (let i = firstBin; i <= lastBin; i++) {
+        const weight = 1 - ((i - firstBin) / (lastBin - firstBin)) * 0.38;
+        const value = data[i] / 255;
+        const previous = this._cameraPreviousBins[i] || 0;
+        bassSum += value * weight;
+        weightSum += weight;
+        fluxSum += Math.max(0, value - previous);
+        this._cameraPreviousBins[i] = value;
+    }
+
+    const bass = bassSum / Math.max(0.001, weightSum);
+    const flux = fluxSum / (lastBin - firstBin + 1);
+
+    if (!this._cameraPulsePrimed) {
+        this._cameraBassEnvelope = bass;
+        this._cameraBassBaseline = bass;
+        this._cameraAudioDrive = Math.min(1, bass * 1.45);
+        this._cameraPulsePrimed = true;
+        return;
+    }
+
+    const attackRate = bass > this._cameraBassEnvelope ? 26 : 7;
+    const envelopeAlpha = 1 - Math.exp(-dt * attackRate);
+    this._cameraBassEnvelope += (bass - this._cameraBassEnvelope) * envelopeAlpha;
+
+    const baselineAlpha = 1 - Math.exp(-dt * 1.15);
+    this._cameraBassBaseline += (this._cameraBassEnvelope - this._cameraBassBaseline) * baselineAlpha;
+
+    const bassAccent = Math.max(0, this._cameraBassEnvelope - this._cameraBassBaseline * 1.015);
+    const pulseTarget = Math.max(0, Math.min(1, bassAccent * 9.5 + flux * 4.0));
+    this._cameraBeatPulse = Math.max(
+        pulseTarget,
+        this._cameraBeatPulse * Math.exp(-dt * 5.5)
+    );
+
+    const driveTarget = Math.min(1, bass * 1.45);
+    const driveAlpha = 1 - Math.exp(-dt * 3.2);
+    this._cameraAudioDrive += (driveTarget - this._cameraAudioDrive) * driveAlpha;
+}
+
 _updateSceneDynamics(dt) {
     const energy = Math.max(0, Math.min(1, this._audioEnergy || 0));
-    // osu-style menu pulse: ease the entire view toward/away from the scene.
-    // The camera never bobs vertically or rotates; only its depth changes.
+    this._updateCameraBeatPulse(Math.max(0, Math.min(dt, 0.1)));
+
+    // Zoom in on bass hits, then ease back out like a rhythm-game logo pulse.
+    // The camera's X/Y position and rotation remain completely fixed.
     if (this._camera?.camera) {
-        const pulseTarget = 0.12 + energy * 0.88;
-        const pulseAlpha = 1 - Math.exp(-dt * (pulseTarget > this._cameraPulse ? 13 : 5));
+        const pulseTarget = Math.min(1, 0.035
+            + this._cameraAudioDrive * 0.12
+            + this._cameraBeatPulse * 0.92);
+        const pulseRate = pulseTarget > this._cameraPulse ? 22 : 6.5;
+        const pulseAlpha = 1 - Math.exp(-dt * pulseRate);
         this._cameraPulse += (pulseTarget - this._cameraPulse) * pulseAlpha;
-        const zoom = 0.12 + this._cameraPulse * 0.92;
+
+        const zoom = 0.04 + this._cameraPulse * 0.92;
         this._camera.setPosition(
             this._cameraBasePosition.x,
             this._cameraBasePosition.y,
             this._cameraBasePosition.z - zoom
         );
-        this._camera.camera.fov = this._cameraBaseFov - this._cameraPulse * 1.8;
+        this._camera.camera.fov = this._cameraBaseFov - this._cameraPulse * 4.2;
     }
     const ballY = 1.05 + Math.sin(this._t * 1.1) * 0.22;
     if (this._ballEntity) {
@@ -477,15 +553,14 @@ if (postFxEnabled) {
     } catch(e) { console.warn('Bloom unavailable', e); }
 }
 
-    // Balanced studio lighting: readable materials, bright cool highlights,
-    // and restrained colored rims instead of a muddy purple wash.
-    this.app.scene.ambientLight = new pc.Color(0.34, 0.37, 0.46);
+    // Neutral studio key, soft front fill, and restrained cyan/violet rims.
+    this.app.scene.ambientLight = new pc.Color(0.24, 0.25, 0.33);
     this.app.scene.skyboxIntensity = 0;
 
     const keyLight = new pc.Entity('menu_key_light');
     keyLight.addComponent('light', {
         type: 'directional',
-        color: new pc.Color(0.86, 0.91, 1.0),
+        color: new pc.Color(0.94, 0.96, 1.0),
         intensity: 1.35,
         castShadows: false,
     });
@@ -493,32 +568,46 @@ if (postFxEnabled) {
     this.app.root.addChild(keyLight);
     this._entities.push(keyLight);
 
-    const fillLight = new pc.Entity('menu_fill_light');
-    fillLight.addComponent('light', {
-        type: 'directional',
-        color: new pc.Color(0.48, 0.72, 1.0),
-        intensity: 0.72,
-        castShadows: false,
-    });
-    fillLight.setEulerAngles(12, 145, 0);
-    this.app.root.addChild(fillLight);
-    this._entities.push(fillLight);
+    const addMenuPointLight = (name, color, intensity, range, position) => {
+        const light = new pc.Entity(name);
+        light.addComponent('light', {
+            type: 'point',
+            color,
+            intensity,
+            range,
+            castShadows: false,
+        });
+        light.setPosition(position[0], position[1], position[2]);
+        this.app.root.addChild(light);
+        this._entities.push(light);
+        return light;
+    };
 
-    const rimLight = new pc.Entity('menu_rim_light');
-    rimLight.addComponent('light', {
-        type: 'point',
-        color: new pc.Color(0.48, 0.20, 1.0),
-        intensity: 1.4,
-        range: 15,
-        castShadows: false,
-    });
-    rimLight.setPosition(0, 3.5, -3.5);
-    this.app.root.addChild(rimLight);
-    this._entities.push(rimLight);
+    // White front light reveals the equipped ball and the front facets of the
+    // platform; cyan/violet lights only add edge separation from behind.
+    addMenuPointLight(
+        'menu_front_fill',
+        new pc.Color(0.82, 0.90, 1.0),
+        2.0,
+        15,
+        [-2.5, 3.4, 6.0]
+    );
+    addMenuPointLight(
+        'menu_cyan_rim',
+        new pc.Color(0.10, 0.66, 1.0),
+        1.1,
+        12,
+        [3.5, 2.0, -3.0]
+    );
+    addMenuPointLight(
+        'menu_violet_fill',
+        new pc.Color(0.42, 0.18, 0.92),
+        0.55,
+        10,
+        [-4.0, -0.1, 0.0]
+    );
 
-
-
-        // Skybox box (respects graphics.skybox setting)
+        // Skybox box (respects graphics.skybox setting)        // Skybox box (respects graphics.skybox setting)
         const skyboxEnabled = !this.saveData.graphics || this.saveData.graphics.skybox !== false;
         this.app.scene.skyboxIntensity = 0;
         const { box, bgMat, updateFn: skyboxUpdateFn } = SceneUtils.createSkyboxBox(
@@ -593,14 +682,16 @@ _buildPlatformScene() {
                 const mat = mi.material.clone();
                 // Give the menu platform a dark amethyst-metal finish instead
                 // of the flat neutral-grey material that swallowed the scene.
-                mat.emissive = new pc.Color(0.025, 0.012, 0.055);
-                mat.emissiveIntensity = 0.32;
-                mat.diffuse = new pc.Color(0.13, 0.095, 0.20);
-                mat.specular = new pc.Color(0.22, 0.18, 0.34);
-                mat.metalness = 0.34;
-                mat.gloss = 0.52;
+                mat.emissive = new pc.Color(0.008, 0.005, 0.022);
+                mat.emissiveIntensity = 0.06;
+                mat.diffuse = new pc.Color(0.58, 0.55, 0.70);
+                mat.specular = new pc.Color(0.40, 0.39, 0.54);
+                mat.metalness = 0.38;
+                mat.gloss = 0.68;
                 mat.useMetalness = true;
-                mat.emissiveMap = mi.material.emissiveMap || mi.material.diffuseMap || mi.material.colorMap || null;
+                // Only an authored emissive map should emit light. Reusing the
+                // diffuse texture here made the whole platform appear self-lit.
+                mat.emissiveMap = mi.material.emissiveMap || null;
                 mat.update();
                 mi.material = mat;
             });

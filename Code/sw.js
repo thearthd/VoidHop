@@ -1,7 +1,7 @@
 /* VoidHop offline cache. Each hosting origin keeps its own independent cache. */
 'use strict';
 
-const CACHE_VERSION = 'voidhop-offline-v59-menu-audio-pulse-lighting';
+const CACHE_VERSION = 'voidhop-offline-v60-beat-pulse-lighting';
 const SHELL_CACHE = CACHE_VERSION + '-shell';
 const FILE_CACHE = CACHE_VERSION + '-files';
 const ASSET_CACHE = CACHE_VERSION + '-remote-assets';

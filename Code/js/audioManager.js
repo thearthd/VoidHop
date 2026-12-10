@@ -146,11 +146,10 @@ getMenuAnalyzer() {
 
         const source = this._audioCtx.createMediaElementSource(audio);
         const analyzer = this._audioCtx.createAnalyser();
-        analyzer.fftSize = 256;
-
-// Map fps→smoothing: 10fps→0.2, 60fps→0.78  (linear: smoothing = fps/75)
-const specFps = this.saveData.graphics?.spectrumFps ?? 30;
-analyzer.smoothingTimeConstant = Math.max(0.1, Math.min(0.95, specFps / 75));
+        // More bass resolution and faster response are required for distinct
+        // kick pulses. The spectrum bars smooth their own visual output.
+        analyzer.fftSize = 2048;
+        analyzer.smoothingTimeConstant = 0.22;
 
         source.connect(analyzer);
         analyzer.connect(this._audioCtx.destination);
@@ -168,8 +167,8 @@ analyzer.smoothingTimeConstant = Math.max(0.1, Math.min(0.95, specFps / 75));
 
 updateAnalyzerSmoothing() {
     if (!this._menuAnalyzer) return;
-    const specFps = this.saveData.graphics?.spectrumFps ?? 30;
-    this._menuAnalyzer.smoothingTimeConstant = Math.max(0.1, Math.min(0.95, specFps / 75));
+    // Keep beat detection responsive even when the visualizer FPS is changed.
+    this._menuAnalyzer.smoothingTimeConstant = 0.22;
 }
 
 getMenuFrequencyData() {
