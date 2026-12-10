@@ -53,3 +53,50 @@ h1 { margin: 0; font-size: clamp(2.8rem, 7vw, 4.6rem); line-height: 1.04; letter
   .site-footer { align-items: flex-start; flex-direction: column; justify-content: center; padding: 16px 0; }
   .footer-links { flex-wrap: wrap; gap: 13px; }
 }
+
+
+/* Shared layout for About, Terms, and Privacy pages.
+   These pages use the same palette, typography, width, header, and footer as the homepage. */
+.document-main { padding: 48px 0 60px; }
+.back-link {
+  display: inline-flex; align-items: center; margin: 0 0 28px;
+  color: var(--muted); text-decoration: none; font-size: .78rem;
+  font-weight: 650; letter-spacing: .08em;
+}
+.back-link:hover { color: var(--text); }
+.document-title {
+  margin: 0; font-size: clamp(2.35rem, 6vw, 4rem);
+  line-height: 1.04; letter-spacing: -.065em; font-weight: 800;
+}
+.document-title span { color: var(--accent); }
+.document-intro { margin: 15px 0 28px; color: var(--muted); font-size: .98rem; }
+.legal-notice {
+  margin: 26px 0 18px; padding: 17px 19px;
+  border: 1px solid var(--line); border-left: 3px solid var(--accent);
+  border-radius: 8px; color: var(--muted); background: var(--surface);
+  font-size: .9rem; line-height: 1.75;
+}
+.legal-notice strong { color: var(--text); font-size: .76rem; letter-spacing: .07em; }
+.legal-section { padding: 22px 0; border-bottom: 1px solid var(--line); }
+.legal-section h2 { margin: 0 0 9px; font-size: 1.05rem; line-height: 1.35; letter-spacing: -.025em; }
+.legal-section p { margin: 8px 0; color: var(--muted); font-size: .9rem; line-height: 1.8; }
+.legal-section a { color: var(--accent); text-underline-offset: 3px; }
+.legal-section a:hover { color: var(--text); }
+.legal-notice-bottom { margin-top: 24px; }
+.document-actions {
+  display: flex; flex-wrap: wrap; align-items: center;
+  gap: 14px 20px; margin-top: 30px;
+}
+.document-actions .play-button { min-height: 44px; }
+.document-actions .github-link { font-weight: 600; }
+@media (max-width: 640px) {
+  .document-main { padding: 32px 0 48px; }
+  .back-link { margin-bottom: 22px; }
+  .document-title { font-size: clamp(2.25rem, 10vw, 3.2rem); }
+  .document-intro { font-size: .92rem; }
+  .legal-notice { padding: 14px 15px; font-size: .84rem; }
+  .legal-section { padding: 19px 0; }
+  .legal-section h2 { font-size: 1rem; }
+  .legal-section p { font-size: .86rem; }
+  .document-actions { align-items: flex-start; flex-direction: column; }
+}
