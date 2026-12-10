@@ -49,7 +49,7 @@ const SOUND_DEFS = {
 
     menu:                 { src: ASSET_URLS.music_menu,          baseVolume: 0.6 },
     menu_ffa:             { src: ASSET_URLS.music_ffa,           baseVolume: 0.6 },
-    menu_og:              { src: ASSET_URLS.music_game_og,       baseVolume: 0.6 },
+    menu_og:              { src: ASSET_URLS.music_menu_og,       baseVolume: 0.6 },
     game:                 { src: ASSET_URLS.music_game,          baseVolume: 0.6 },
 };
 
