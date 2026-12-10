@@ -5,7 +5,7 @@
 
     const OWNER = 'thearthd';
     const REPOSITORY = 'VoidHop';
-    const COMMIT = 'cdd45694a5addcc2edd33d907310a41b1beef27e';
+    const COMMIT = '9908c282c7b1c6dd121cd2928eeca430dd9c6d22';
     const REMOTE_CDN_BASE = `https://cdn.jsdelivr.net/gh/${OWNER}/${REPOSITORY}@${COMMIT}/`;
     const REMOTE_RAW_BASE = `https://raw.githubusercontent.com/${OWNER}/${REPOSITORY}/${COMMIT}/`;
 
