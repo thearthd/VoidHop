@@ -20,12 +20,15 @@ this._entities = new EntityPool();
         this._t = 0;
         this._platformEntity = null;
         this._hoverEntity = null;
-        this._energyParticles = [];
-        this._energyRings = [];
-        this._energyMaterials = [];
+        this._flybyObjects = [];
+        this._flybyTypes = ['spaceship', 'asteroid', 'spacestation', 'planet'];
+        this._flybySpawnTimer = 0.35;
+        this._flybySpawnInterval = 1.6;
+        this._lastFlybyType = null;
+        this._streakParticles = [];
+        this._streakMaterials = [];
         this._audioEnergy = 0;
-        this._audioBass = 0;
-        this._beatPulse = 0;
+        this._audioBounce = 0;
         this._cameraBaseFov = 55;
         this._cameraBasePosition = [-1.5, 2.5, 10];
     }
@@ -89,7 +92,7 @@ applyGraphicsSettings() {
     for (const mat of this._spectrumMats || []) {
         try { mat?.destroy?.(); } catch (e) {}
     }
-    for (const mat of this._energyMaterials || []) {
+    for (const mat of this._streakMaterials || []) {
         try { mat?.destroy?.(); } catch (e) {}
     }
     try { this._ballMat?.destroy?.(); } catch (e) {}
@@ -110,12 +113,12 @@ applyGraphicsSettings() {
     this._spectrumBars = null;
     this._spectrumMats = null;
     this._specLight = null;
-    this._energyParticles = [];
-    this._energyRings = [];
-    this._energyMaterials = [];
+    this._flybyObjects = [];
+    this._streakParticles = [];
+    this._streakMaterials = [];
+    this._flybySpawnTimer = 0.35;
     this._audioEnergy = 0;
-    this._audioBass = 0;
-    this._beatPulse = 0;
+    this._audioBounce = 0;
     this._setupScene(this._lastAssets);
 }
 
@@ -206,17 +209,12 @@ _updateSpectrum(t, specTickDt = 1/30) {
         const bass = averageBand(0, 9);
         const mids = averageBand(9, 34);
         const highs = averageBand(34, 76);
-        const targetEnergy = Math.max(0, Math.min(1, (bass * 0.62 + mids * 0.28 + highs * 0.10) * 3.4));
-        const energyAlpha = 1 - Math.exp(-specTickDt * (targetEnergy > this._audioEnergy ? 11 : 4));
+        const targetEnergy = Math.max(0, Math.min(1, (bass * 0.38 + mids * 0.42 + highs * 0.20) * 3.8));
+        const energyAlpha = 1 - Math.exp(-specTickDt * (targetEnergy > this._audioEnergy ? 8.5 : 3.2));
         this._audioEnergy += (targetEnergy - this._audioEnergy) * energyAlpha;
-        if (bass - this._audioBass > 0.055) {
-            this._beatPulse = Math.max(this._beatPulse, Math.min(1, bass * 2.2));
-        }
-        this._audioBass = bass;
     } else {
-        const fallbackEnergy = 0.12 + Math.abs(Math.sin(t * 1.8)) * 0.07;
+        const fallbackEnergy = 0.16 + Math.abs(Math.sin(t * 1.8)) * 0.12;
         this._audioEnergy += (fallbackEnergy - this._audioEnergy) * (1 - Math.exp(-specTickDt * 1.5));
-        this._audioBass *= Math.exp(-specTickDt * 2);
     }
 
     // The scene still reacts to the music when the visible spectrum is disabled.
@@ -281,193 +279,234 @@ b.entity.setLocalScale(bw, h, 0.001);
     }
 }
 
-_buildEnergyField() {
-    const graphics = this.saveData.graphics || {};
-    if (graphics.stars === false || graphics.particles === false) return;
+_buildAmbientStreaks() {
+    if (this.saveData.graphics?.particles === false) return;
 
-    this._energyParticles = [];
-    this._energyRings = [];
-    this._energyMaterials = [];
+    this._streakParticles = [];
+    this._streakMaterials = [];
 
-    const makeMaterial = (color, intensity, opacity = 0.82) => {
+    const makeMaterial = color => {
         const material = new pc.StandardMaterial();
         material.diffuse = new pc.Color(0, 0, 0);
         material.emissive = color;
-        material.emissiveIntensity = intensity;
+        material.emissiveIntensity = 0.72;
         material.useLighting = false;
         material.blendType = pc.BLEND_ADDITIVE;
         material.depthWrite = false;
-        material.opacity = opacity;
+        material.opacity = 0.68;
         material.update();
-        this._energyMaterials.push(material);
+        this._streakMaterials.push(material);
         return material;
     };
 
-    const cyanMat = makeMaterial(new pc.Color(0.08, 0.82, 1.0), 1.25);
-    const violetMat = makeMaterial(new pc.Color(0.47, 0.12, 1.0), 1.15, 0.72);
+    const cyanMaterial = makeMaterial(new pc.Color(0.10, 0.78, 1.0));
+    const violetMaterial = makeMaterial(new pc.Color(0.55, 0.18, 1.0));
+    const count = this.saveData.lowDetail ? 18 : 42;
 
-    // Light the platform and the equipped ball with the same cool palette.
-    const coreLight = new pc.Entity('menu_rift_light');
-    coreLight.addComponent('light', {
-        type: 'point',
-        color: new pc.Color(0.08, 0.28, 1.0),
-        intensity: 1.7,
-        range: 9,
-        castShadows: false,
-    });
-    coreLight.setPosition(0, -0.45, 2.1);
-    this.app.root.addChild(coreLight);
-    this._entities.push(coreLight);
-    this._platformGlowLight = coreLight;
-
-    const rimLight = new pc.Entity('menu_ball_rim_light');
-    rimLight.addComponent('light', {
-        type: 'point',
-        color: new pc.Color(0.12, 0.82, 1.0),
-        intensity: 1.0,
-        range: 6,
-        castShadows: false,
-    });
-    rimLight.setPosition(1.5, 1.2, 2.0);
-    this.app.root.addChild(rimLight);
-    this._entities.push(rimLight);
-    this._rimLight = rimLight;
-
-    // Three thin orbital rings give the center platform a defined energy core.
-    const ringDefs = [
-        { scale: [3.35, 0.035, 3.35], y: -1.22, speed: 10, tilt: 13, material: cyanMat, intensity: 1.0 },
-        { scale: [2.65, 0.025, 2.65], y: -1.18, speed: -16, tilt: -18, material: violetMat, intensity: 0.9 },
-        { scale: [3.75, 0.018, 3.75], y: -1.25, speed: 7, tilt: 5, material: cyanMat, intensity: 0.68 },
-    ];
-
-    for (const def of ringDefs) {
-        const ring = new pc.Entity('menu_energy_ring');
-        ring.addComponent('render', {
-            type: 'torus',
-            castShadows: false,
-            receiveShadows: false,
-        });
-        ring.setLocalScale(def.scale[0], def.scale[1], def.scale[2]);
-        ring.setPosition(0, def.y, 2);
-        ring.render.meshInstances[0].material = def.material;
-        this.app.root.addChild(ring);
-        this._entities.push(ring);
-        this._energyRings.push({
-            entity: ring,
-            material: def.material,
-            baseScale: def.scale,
-            baseY: def.y,
-            speed: def.speed,
-            tilt: def.tilt,
-            baseIntensity: def.intensity,
-        });
-    }
-
-    // Floating motes orbit the ball and fall toward the platform like charged
-    // particles being pulled into a rift. Low-detail mode uses fewer entities.
-    const particleCount = this.saveData.lowDetail ? 18 : 34;
-    for (let i = 0; i < particleCount; i++) {
-        const entity = new pc.Entity('menu_energy_particle_' + i);
+    for (let i = 0; i < count; i++) {
+        const entity = new pc.Entity('menu_warp_streak_' + i);
         entity.addComponent('render', {
-            type: 'sphere',
+            type: 'box',
             castShadows: false,
             receiveShadows: false,
         });
 
-        const material = (i % 4 === 0) ? violetMat : cyanMat;
+        const material = i % 5 === 0 ? violetMaterial : cyanMaterial;
         entity.render.meshInstances[0].material = material;
-        const baseScale = 0.025 + Math.random() * 0.045;
-        const angle = (i / particleCount) * Math.PI * 2 + Math.random() * 0.4;
-        const radius = 1.55 + Math.random() * 1.25;
-        const baseY = -0.35 + Math.random() * 1.35;
-        entity.setLocalScale(baseScale, baseScale, baseScale);
-        entity.setPosition(Math.cos(angle) * radius, baseY, 2 + Math.sin(angle) * radius * 0.48);
-        this.app.root.addChild(entity);
-        this._entities.push(entity);
-        this._energyParticles.push({
+
+        const particle = {
             entity,
             material,
-            angle,
-            radius,
-            baseY,
-            baseScale,
-            speed: 0.22 + Math.random() * 0.46,
+            baseX: (Math.random() - 0.5) * 12,
+            baseY: (Math.random() - 0.5) * 9,
+            z: -125 - Math.random() * 42,
+            speed: 48 + Math.random() * 42,
+            length: 0.35 + Math.random() * 0.9,
+            thickness: 0.008 + Math.random() * 0.009,
+            angle: 0,
+        };
+        particle.angle = Math.atan2(particle.baseY, particle.baseX) * 180 / Math.PI + 90
+            + (Math.random() - 0.5) * 20;
+
+        entity.setLocalScale(particle.length, particle.thickness, particle.thickness);
+        entity.setPosition(particle.baseX, particle.baseY, particle.z);
+        entity.setEulerAngles(0, 0, particle.angle);
+        this.app.root.addChild(entity);
+        this._entities.push(entity);
+        this._streakParticles.push(particle);
+    }
+}
+
+_updateAmbientStreaks(dt, energy) {
+    for (const particle of this._streakParticles || []) {
+        particle.z += particle.speed * dt * (1 + energy * 0.16);
+
+        // Expand outward as each particle approaches the camera. This creates
+        // a proper forward-rush effect instead of a collection of orbiting dots.
+        const progress = Math.max(0, Math.min(1, (particle.z + 167) / 162));
+        const spread = 1 + progress * 2.55;
+        particle.entity.setPosition(
+            particle.baseX * spread,
+            particle.baseY * spread,
+            particle.z
+        );
+        particle.entity.setLocalScale(
+            particle.length * (0.65 + progress * 0.85),
+            particle.thickness,
+            particle.thickness
+        );
+
+        if (particle.z > 1.5) {
+            particle.baseX = (Math.random() - 0.5) * 12;
+            particle.baseY = (Math.random() - 0.5) * 9;
+            particle.z = -125 - Math.random() * 42;
+            particle.speed = 48 + Math.random() * 42;
+            particle.length = 0.35 + Math.random() * 0.9;
+            particle.angle = Math.atan2(particle.baseY, particle.baseX) * 180 / Math.PI + 90
+                + (Math.random() - 0.5) * 20;
+            particle.entity.setEulerAngles(0, 0, particle.angle);
+        }
+    }
+}
+
+_buildFlybyObjects() {
+    this._flybyObjects = [];
+    this._flybySpawnTimer = 0.45;
+    this._flybySpawnInterval = 1.45;
+    this._lastFlybyType = null;
+}
+
+_spawnFlybyObject() {
+    if (this.saveData.graphics?.models === false || this._flybyObjects.length >= 4) return;
+
+    const available = this._flybyTypes.filter(type => this._lastAssets?.[type]?.resource);
+    if (!available.length) return;
+
+    let choices = available.filter(type => type !== this._lastFlybyType);
+    if (!choices.length) choices = available;
+    const type = choices[Math.floor(Math.random() * choices.length)];
+    const asset = this._lastAssets[type];
+
+    try {
+        const entity = asset.resource.instantiateRenderEntity();
+        if (!entity) return;
+
+        // Match gameplay's model scale, spawn positions, rotation and travel path.
+        const scale = 0.2 + Math.random() * 0.5;
+        const side = Math.random() < 0.5 ? -1 : 1;
+        const x = side * 10;
+        const y = -2 + Math.random() * 6;
+        const rx = (Math.random() - 0.5) * 14;
+        let ry = (Math.random() - 0.5) * 14;
+        const rz = (Math.random() - 0.5) * 14;
+        if (type === 'spaceship') ry += 90;
+
+        entity.setLocalScale(scale, scale, scale);
+        entity.setPosition(x, y, -100);
+        entity.setEulerAngles(rx, ry, rz);
+        this.app.root.addChild(entity);
+        this._entities.push(entity);
+
+        this._flybyObjects.push({
+            entity, type, x, y, z: -100, side,
+            driftX: -side * (0.6 + Math.random() * 1.2),
+            rx, ry, rz,
+            spinDir: Math.random() < 0.5 ? 1 : -1,
+            speed: VOIDHOP.SPEED.BASE * 3,
             phase: Math.random() * Math.PI * 2,
-            direction: i % 2 === 0 ? 1 : -1,
         });
+        this._lastFlybyType = type;
+    } catch (error) {
+        console.warn('[Menu] Could not create a background fly-by model:', type, error);
+    }
+}
+
+_updateFlybyObjects(dt, energy) {
+    this._flybySpawnTimer -= dt;
+    if (this._flybySpawnTimer <= 0) {
+        this._spawnFlybyObject();
+        this._flybySpawnTimer = this._flybyObjects.length >= 4
+            ? 0.55
+            : this._flybySpawnInterval + Math.random() * 0.45;
+    }
+
+    for (let i = this._flybyObjects.length - 1; i >= 0; i--) {
+        const object = this._flybyObjects[i];
+        object.z += object.speed * dt * (1 + energy * 0.08);
+        const progress = Math.max(0, Math.min(1, (object.z + 100) / 98));
+        const x = object.x + object.driftX * progress;
+        const y = object.y + Math.sin(this._t * 0.7 + object.phase) * 0.13;
+        object.entity.setPosition(x, y, object.z);
+
+        if (object.type === 'spacestation' || object.type === 'planet') {
+            object.ry += dt * 20;
+        } else if (object.type === 'asteroid') {
+            object.rx += dt * 25;
+            object.ry += dt * 18;
+            object.rz += dt * 12;
+        } else if (object.type === 'spaceship') {
+            object.rz += dt * 20 * object.spinDir;
+        }
+        object.entity.setEulerAngles(object.rx, object.ry, object.rz);
+
+        // Keep the models behind the menu ball and platform; they sweep through
+        // the background rather than crossing in front of the menu centerpiece.
+        if (object.z > -2.5) {
+            try { object.entity.destroy(); } catch (e) {}
+            this._entities.remove(object.entity);
+            this._flybyObjects.splice(i, 1);
+        }
     }
 }
 
 _updateSceneDynamics(dt) {
     const energy = Math.max(0, Math.min(1, this._audioEnergy || 0));
-    const beat = Math.max(0, Math.min(1, this._beatPulse || 0));
-    this._beatPulse *= Math.exp(-Math.max(0, dt) * 5.5);
+    const drive = 0.35 + energy * 0.65;
 
-    // A restrained FOV pulse makes the whole 3D scene breathe with the bass.
-    // It is intentionally small so the menu UI remains perfectly stable.
+    // Continuous camera motion is deliberately never gated by a beat detector.
+    // It keeps a medium-strength bounce running all the time; the audio envelope
+    // gently changes its rate and depth as the soundtrack gets louder or softer.
+    const phase = this._t * (7.2 + energy * 1.8);
+    const bounce = Math.sin(phase) * (0.095 + drive * 0.035)
+        + Math.sin(phase * 0.5 + 0.8) * 0.018;
+    this._audioBounce = bounce;
+
     if (this._camera?.camera) {
-        const targetFov = this._cameraBaseFov - energy * 1.7 - beat * 0.85;
-        const fovAlpha = 1 - Math.exp(-dt * 4.0);
+        const targetFov = this._cameraBaseFov - energy * 0.75 + Math.sin(phase) * 0.10;
+        const fovAlpha = 1 - Math.exp(-dt * 5.0);
         this._camera.camera.fov += (targetFov - this._camera.camera.fov) * fovAlpha;
 
         const base = this._cameraBasePosition;
         this._camera.setPosition(
             base[0] + Math.sin(this._t * 0.22) * 0.035,
-            base[1] + energy * 0.035,
-            base[2] - energy * 0.12 - beat * 0.055
+            base[1] + bounce,
+            base[2] - energy * 0.06 + Math.cos(phase * 0.5) * 0.02
         );
-        this._camera.setEulerAngles(-6 + Math.sin(this._t * 0.18) * 0.12, 2, 0);
+        this._camera.setEulerAngles(
+            -6 + Math.sin(phase) * 0.16,
+            2 + Math.sin(phase * 0.5) * 0.10,
+            Math.sin(phase) * 0.10
+        );
     }
 
+    const ballY = 1.05 + Math.sin(this._t * 1.1) * 0.22 + bounce * 0.42;
     if (this._ballEntity) {
-        const scale = 1.25 * (1 + energy * 0.042 + beat * 0.026);
+        const scale = 1.25 * (1 + energy * 0.025 + Math.abs(bounce) * 0.025);
+        this._ballEntity.setPosition(0, ballY, 2);
         this._ballEntity.setLocalScale(scale, scale, scale);
     }
+    if (this._ringEntity) this._ringEntity.setPosition(0, ballY, 2);
 
     if (this._hoverEntity) {
-        this._hoverEntity.setPosition(0, -1 + Math.sin(this._t * 0.8) * 0.045 - energy * 0.055, 2);
+        this._hoverEntity.setPosition(0, -1 + Math.sin(this._t * 0.8) * 0.045 + bounce * 0.24, 2);
     }
 
     if (this._specLight?.light) {
-        this._specLight.light.intensity = 1.15 + energy * 2.0 + beat * 0.75;
-    }
-    if (this._platformGlowLight?.light) {
-        this._platformGlowLight.light.intensity = 1.0 + energy * 2.5 + beat * 1.0;
-    }
-    if (this._rimLight?.light && this._ballEntity) {
-        const ballY = 1.05 + Math.sin(this._t * 1.1) * 0.22;
-        this._rimLight.setPosition(1.45, ballY, 1.55);
-        this._rimLight.light.intensity = 0.75 + energy * 1.5 + beat * 0.9;
+        this._specLight.light.intensity = 0.45 + energy * 0.45;
     }
 
-    for (const ring of this._energyRings || []) {
-        const swell = 1 + energy * 0.035 + beat * 0.025;
-        ring.entity.setLocalScale(
-            ring.baseScale[0] * swell,
-            ring.baseScale[1],
-            ring.baseScale[2] * swell
-        );
-        ring.entity.setEulerAngles(
-            ring.tilt + Math.sin(this._t * 0.35 + ring.speed) * 1.2,
-            this._t * ring.speed,
-            ring.tilt * 0.7
-        );
-        ring.material.emissiveIntensity = ring.baseIntensity * (0.75 + energy * 1.5 + beat * 0.8);
-        ring.material.update();
-    }
-
-    for (const particle of this._energyParticles || []) {
-        particle.angle += dt * particle.speed * particle.direction * (1 + energy * 0.32);
-        const drift = Math.sin(this._t * 0.72 + particle.phase);
-        const radius = particle.radius + energy * 0.10 + beat * 0.045;
-        particle.entity.setPosition(
-            Math.cos(particle.angle) * radius,
-            particle.baseY + drift * 0.16 + Math.sin(particle.angle * 1.8) * 0.08,
-            2 + Math.sin(particle.angle) * radius * 0.48
-        );
-        const scale = particle.baseScale * (0.78 + (drift + 1) * 0.18 + energy * 0.28 + beat * 0.16);
-        particle.entity.setLocalScale(scale, scale, scale);
-    }
+    this._updateAmbientStreaks(dt, energy);
+    this._updateFlybyObjects(dt, energy);
 }
 
 _setupScene(assets) {
@@ -492,7 +531,7 @@ if (postFxEnabled) {
     try {
         const cameraFrame = new pc.CameraFrame(this.app, cam.camera);
         cameraFrame.bloom.enabled   = true;
-        cameraFrame.bloom.intensity = 0.2;
+        cameraFrame.bloom.intensity = 0.08;
         cameraFrame.bloom.blurLevel = 1;
         cameraFrame.update();
         this._cameraFrame = cameraFrame;
@@ -501,15 +540,15 @@ if (postFxEnabled) {
 
     // ── Scene-wide settings ────────────────────────────────────────
     // Deep space blue-black — let point lights define all color
-    this.app.scene.ambientLight  = new pc.Color(0.5, 0.5, 0.5);
+    this.app.scene.ambientLight  = new pc.Color(0.16, 0.13, 0.23);
     this.app.scene.skyboxIntensity = 0;
 
     // ── Key light (warm, top-left, casts shadows) ──────────────────
     const keyLight = new pc.Entity('key_light');
     keyLight.addComponent('light', {
         type:         'directional',
-        color:        new pc.Color(1.0, 0.92, 0.82),
-        intensity:    1.4,
+        color:        new pc.Color(0.72, 0.78, 1.0),
+        intensity:    0.72,
         castShadows:  postFxEnabled,
         shadowResolution: 1024,
         shadowBias:   0.05,
@@ -569,7 +608,8 @@ if (postFxEnabled) {
             if (stars.length) this._starMat = stars[0].mat;
         }
 
-        this._buildEnergyField();
+        this._buildAmbientStreaks();
+        this._buildFlybyObjects();
     }
 
 _buildPlatformScene() {
@@ -595,12 +635,12 @@ _buildPlatformScene() {
                 const mat = mi.material.clone();
                 // Give the menu platform a dark amethyst-metal finish instead
                 // of the flat neutral-grey material that swallowed the scene.
-                mat.emissive = new pc.Color(0.075, 0.025, 0.16);
-                mat.emissiveIntensity = 0.72;
-                mat.diffuse = new pc.Color(0.12, 0.085, 0.19);
-                mat.specular = new pc.Color(0.28, 0.2, 0.48);
-                mat.metalness = 0.62;
-                mat.gloss = 0.78;
+                mat.emissive = new pc.Color(0.025, 0.012, 0.055);
+                mat.emissiveIntensity = 0.32;
+                mat.diffuse = new pc.Color(0.13, 0.095, 0.20);
+                mat.specular = new pc.Color(0.22, 0.18, 0.34);
+                mat.metalness = 0.34;
+                mat.gloss = 0.52;
                 mat.useMetalness = true;
                 mat.emissiveMap = mi.material.emissiveMap || mi.material.diffuseMap || mi.material.colorMap || null;
                 mat.update();
@@ -855,10 +895,6 @@ _update(dt) {
         this._ballEntity.setPosition(0, y, 2);
         this._ballEntity.setEulerAngles(this._t * 12, this._t * 22, Math.sin(this._t * 0.6) * 8);
 
-        if (this._rimLight) {
-            this._rimLight.setPosition(0.3, y, -0.5);
-        }
-
         if (this._ringEntity) {
 
             this._ringEntity.setPosition(0, y, 2);
@@ -1081,12 +1117,12 @@ if (this._onRunEnded)  { window.removeEventListener('runEnded', this._onRunEnded
             for (const mat of this._spectrumMats || []) {
                 try { mat?.destroy?.(); } catch (e) {}
             }
-            for (const mat of this._energyMaterials || []) {
+            for (const mat of this._streakMaterials || []) {
                 try { mat?.destroy?.(); } catch (e) {}
             }
-            this._energyMaterials = [];
-            this._energyParticles = [];
-            this._energyRings = [];
+            this._streakMaterials = [];
+            this._streakParticles = [];
+            this._flybyObjects = [];
             this._cameraFrame = null;
             this._bgMat = null;
             this._ballMat = null;

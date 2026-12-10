@@ -251,6 +251,11 @@ const menuAssetMap = {
     skyboxTex:    { type: 'texture',   url: ASSET_URLS.skybox },
     menu_platform:{ type: 'container', url: ASSET_URLS.menu_platform },
     menu_hover:   { type: 'container', url: ASSET_URLS.menu_hover },
+    // Reuse the exact models shown flying past the player during gameplay.
+    spaceship:    { type: 'container', url: ASSET_URLS.spaceship },
+    asteroid:     { type: 'container', url: ASSET_URLS.asteroid },
+    spacestation: { type: 'container', url: ASSET_URLS.spacestation },
+    planet:       { type: 'container', url: ASSET_URLS.planet },
 };
 if (_menuSkinDef?.model) menuAssetMap.menu_ball_skin = { type: 'container', url: _menuSkinDef.model };
 if (_menuSkinDef?.ringModel) menuAssetMap.menu_ball_ring = { type: 'container', url: _menuSkinDef.ringModel };
