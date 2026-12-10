@@ -36,6 +36,9 @@ this._entities = new EntityPool();
         this._cameraBeatPulse = 0;
         this._cameraAudioDrive = 0;
         this._cameraPreviousBins = new Float32Array(32);
+        this._cameraWaveData = new Float32Array(2048);
+        this._cameraWaveBytes = new Uint8Array(2048);
+        this._cameraRmsEnvelope = 0;
         this._cameraPulsePrimed = false;
     }
 
@@ -130,6 +133,9 @@ applyGraphicsSettings() {
     this._cameraBeatPulse = 0;
     this._cameraAudioDrive = 0;
     this._cameraPreviousBins = new Float32Array(32);
+    this._cameraWaveData = new Float32Array(2048);
+    this._cameraWaveBytes = new Uint8Array(2048);
+    this._cameraRmsEnvelope = 0;
     this._cameraPulsePrimed = false;
     this._setupScene(this._lastAssets);
 }
@@ -432,16 +438,62 @@ _updateFlybyObjects(dt, energy) {
 }
 
 _updateCameraBeatPulse(dt) {
-    const data = this._specAnalyzer ? this.audio.getMenuFrequencyData() : null;
-    if (!data || data.length < 18) {
-        this._cameraBeatPulse *= Math.exp(-dt * 5.5);
-        this._cameraAudioDrive += (0 - this._cameraAudioDrive) * (1 - Math.exp(-dt * 3));
+    // The menu song can finish loading after Menu.show()'s initial analyzer
+    // attempt. Keep retrying until the actual playing menu track is connected.
+    if (!this._specAnalyzer) {
+        this._specAnalyzer = this.audio?.getMenuAnalyzer?.() || null;
+    }
+    const analyzer = this._specAnalyzer;
+
+    if (!analyzer) {
+        this._cameraBeatPulse *= Math.exp(-dt * 4.5);
+        this._cameraAudioDrive += (0 - this._cameraAudioDrive) * (1 - Math.exp(-dt * 2.5));
+        this._cameraRmsEnvelope += (0 - this._cameraRmsEnvelope) * (1 - Math.exp(-dt * 2.5));
         return;
     }
 
-    // With a 2048-point FFT, bins 1-16 cover the kick/bass band. Spectral
-    // flux catches the attack; the slower baseline distinguishes hits from
-    // the song's average loudness.
+    // Measure the actual waveform as well as the bass spectrum. The waveform
+    // gives a reliable continuous energy envelope; spectral flux adds the
+    // sharper kick accents that make the camera feel rhythm-synchronised.
+    let rms = 0;
+    try {
+        const sampleCount = Math.max(1, analyzer.fftSize || 2048);
+        if (!this._cameraWaveData || this._cameraWaveData.length !== sampleCount) {
+            this._cameraWaveData = new Float32Array(sampleCount);
+            this._cameraWaveBytes = new Uint8Array(sampleCount);
+        }
+
+        if (typeof analyzer.getFloatTimeDomainData === 'function') {
+            analyzer.getFloatTimeDomainData(this._cameraWaveData);
+            let sum = 0;
+            for (let i = 0; i < sampleCount; i++) {
+                const sample = this._cameraWaveData[i];
+                sum += sample * sample;
+            }
+            rms = Math.sqrt(sum / sampleCount);
+        } else if (typeof analyzer.getByteTimeDomainData === 'function') {
+            analyzer.getByteTimeDomainData(this._cameraWaveBytes);
+            let sum = 0;
+            for (let i = 0; i < sampleCount; i++) {
+                const sample = (this._cameraWaveBytes[i] - 128) / 128;
+                sum += sample * sample;
+            }
+            rms = Math.sqrt(sum / sampleCount);
+        }
+    } catch (error) {
+        // Frequency-based response below remains available if waveform reads fail.
+    }
+
+    const data = this.audio?.getMenuFrequencyData?.();
+    if (!data || data.length < 18) {
+        const rmsTarget = Math.max(0, Math.min(1, (rms - 0.006) / 0.075));
+        const rmsAlpha = 1 - Math.exp(-dt * (rmsTarget > this._cameraRmsEnvelope ? 22 : 5));
+        this._cameraRmsEnvelope += (rmsTarget - this._cameraRmsEnvelope) * rmsAlpha;
+        this._cameraAudioDrive = this._cameraRmsEnvelope;
+        this._cameraBeatPulse *= Math.exp(-dt * 4.5);
+        return;
+    }
+
     let bassSum = 0;
     let weightSum = 0;
     let fluxSum = 0;
@@ -460,56 +512,65 @@ _updateCameraBeatPulse(dt) {
 
     const bass = bassSum / Math.max(0.001, weightSum);
     const flux = fluxSum / (lastBin - firstBin + 1);
+    const rmsTarget = Math.max(0, Math.min(1, (rms - 0.006) / 0.075));
+    const rmsAlpha = 1 - Math.exp(-dt * (rmsTarget > this._cameraRmsEnvelope ? 22 : 5));
+    this._cameraRmsEnvelope += (rmsTarget - this._cameraRmsEnvelope) * rmsAlpha;
 
     if (!this._cameraPulsePrimed) {
         this._cameraBassEnvelope = bass;
         this._cameraBassBaseline = bass;
-        this._cameraAudioDrive = Math.min(1, bass * 1.45);
+        this._cameraAudioDrive = Math.max(this._cameraRmsEnvelope, Math.min(1, bass * 2.0));
         this._cameraPulsePrimed = true;
         return;
     }
 
-    const attackRate = bass > this._cameraBassEnvelope ? 26 : 7;
-    const envelopeAlpha = 1 - Math.exp(-dt * attackRate);
-    this._cameraBassEnvelope += (bass - this._cameraBassEnvelope) * envelopeAlpha;
+    const bassAttack = bass > this._cameraBassEnvelope ? 28 : 6;
+    const bassAlpha = 1 - Math.exp(-dt * bassAttack);
+    this._cameraBassEnvelope += (bass - this._cameraBassEnvelope) * bassAlpha;
 
-    const baselineAlpha = 1 - Math.exp(-dt * 1.15);
+    const baselineAlpha = 1 - Math.exp(-dt * 0.8);
     this._cameraBassBaseline += (this._cameraBassEnvelope - this._cameraBassBaseline) * baselineAlpha;
 
-    const bassAccent = Math.max(0, this._cameraBassEnvelope - this._cameraBassBaseline * 1.015);
-    const pulseTarget = Math.max(0, Math.min(1, bassAccent * 9.5 + flux * 4.0));
+    // Keep a musical low-end drive at all times, with additional pulses for
+    // actual kick transients. This is deliberately not a hard beat threshold.
+    const bassDrive = Math.max(0, Math.min(1, (this._cameraBassEnvelope - 0.025) * 2.4));
+    const bassAccent = Math.max(0, this._cameraBassEnvelope - this._cameraBassBaseline * 0.90);
+    const transient = Math.max(0, Math.min(1, bassAccent * 12 + flux * 22));
     this._cameraBeatPulse = Math.max(
-        pulseTarget,
-        this._cameraBeatPulse * Math.exp(-dt * 5.5)
+        transient,
+        this._cameraBeatPulse * Math.exp(-dt * 4.2)
     );
 
-    const driveTarget = Math.min(1, bass * 1.45);
-    const driveAlpha = 1 - Math.exp(-dt * 3.2);
+    const driveTarget = Math.max(this._cameraRmsEnvelope * 0.78, bassDrive * 0.72);
+    const driveAlpha = 1 - Math.exp(-dt * (driveTarget > this._cameraAudioDrive ? 12 : 4));
     this._cameraAudioDrive += (driveTarget - this._cameraAudioDrive) * driveAlpha;
 }
 
 _updateSceneDynamics(dt) {
     const energy = Math.max(0, Math.min(1, this._audioEnergy || 0));
-    this._updateCameraBeatPulse(Math.max(0, Math.min(dt, 0.1)));
+    const safeDt = Math.max(0, Math.min(dt, 0.1));
+    this._updateCameraBeatPulse(safeDt);
 
-    // Zoom in on bass hits, then ease back out like a rhythm-game logo pulse.
-    // The camera's X/Y position and rotation remain completely fixed.
+    // Noticeable osu!-style camera pulse: actual dolly zoom plus a small FOV
+    // change. No vertical movement or rotation. Audio controls both the steady
+    // groove and the sharper bass-hit accents.
     if (this._camera?.camera) {
-        const pulseTarget = Math.min(1, 0.035
-            + this._cameraAudioDrive * 0.12
-            + this._cameraBeatPulse * 0.92);
-        const pulseRate = pulseTarget > this._cameraPulse ? 22 : 6.5;
-        const pulseAlpha = 1 - Math.exp(-dt * pulseRate);
+        const pulseTarget = Math.max(0.06, Math.min(1,
+            0.10 + this._cameraAudioDrive * 0.48 + this._cameraBeatPulse * 0.58
+        ));
+        const pulseRate = pulseTarget > this._cameraPulse ? 24 : 5.2;
+        const pulseAlpha = 1 - Math.exp(-safeDt * pulseRate);
         this._cameraPulse += (pulseTarget - this._cameraPulse) * pulseAlpha;
 
-        const zoom = 0.04 + this._cameraPulse * 0.92;
+        const zoomDistance = 0.08 + this._cameraPulse * 2.25;
         this._camera.setPosition(
             this._cameraBasePosition.x,
             this._cameraBasePosition.y,
-            this._cameraBasePosition.z - zoom
+            this._cameraBasePosition.z - zoomDistance
         );
-        this._camera.camera.fov = this._cameraBaseFov - this._cameraPulse * 4.2;
+        this._camera.camera.fov = this._cameraBaseFov - this._cameraPulse * 8.0;
     }
+
     const ballY = 1.05 + Math.sin(this._t * 1.1) * 0.22;
     if (this._ballEntity) {
         const scale = 1.25 * (1 + energy * 0.035);
