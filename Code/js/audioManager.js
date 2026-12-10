@@ -614,7 +614,13 @@ _play(id, loop = false) {
         this._oneshots.add(audio);
         audio.addEventListener('ended', () => this._oneshots.delete(audio), { once: true });
     }
-    if (loop) this._loops[id] = audio;
+    if (loop) {
+        this._loops[id] = audio;
+        // playMenuMusic() may run before a lazy-loaded song is ready. In that
+        // case its first analyser attempt sees no playback element; reconnect
+        // as soon as this delayed playback instance is actually created.
+        if (MENU_MUSIC_IDS.includes(id)) this.getMenuAnalyzer();
+    }
     return audio;
 }
 

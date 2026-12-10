@@ -444,9 +444,18 @@ _updateCameraBeatPulse(dt) {
     this._cameraPulseAnalyzer = analyzer;
 
     if (!analyzer) {
-        this._cameraBeatPulse *= Math.exp(-dt * 4.5);
-        this._cameraAudioDrive += (0 - this._cameraAudioDrive) * (1 - Math.exp(-dt * 2.5));
-        this._cameraRmsEnvelope += (0 - this._cameraRmsEnvelope) * (1 - Math.exp(-dt * 2.5));
+        // During a refresh the selected music may still be downloading, or
+        // autoplay may be waiting for a gesture. Keep the menu camera alive
+        // using the smoothed menu energy until the real analyser is available.
+        const energy = Math.max(0, Math.min(1, Number(this._audioEnergy) || 0));
+        const fallbackTarget = Math.max(0, Math.min(0.7, (energy - 0.08) * 1.15));
+        const fallbackAlpha = 1 - Math.exp(-dt * (fallbackTarget > this._cameraAudioDrive ? 8 : 3.5));
+        this._cameraAudioDrive += (fallbackTarget - this._cameraAudioDrive) * fallbackAlpha;
+        this._cameraRmsEnvelope = this._cameraAudioDrive;
+        this._cameraBeatPulse = Math.max(
+            this._cameraBeatPulse * Math.exp(-dt * 5),
+            fallbackTarget * 0.16
+        );
         return;
     }
 
@@ -484,11 +493,17 @@ _updateCameraBeatPulse(dt) {
 
     const data = this.audio?.getMenuPulseFrequencyData?.();
     if (!data || data.length < 18) {
+        const energy = Math.max(0, Math.min(1, Number(this._audioEnergy) || 0));
+        const fallbackTarget = Math.max(0, Math.min(0.7, (energy - 0.08) * 1.15));
         const rmsTarget = Math.max(0, Math.min(1, (rms - 0.009) / 0.13));
-        const rmsAlpha = 1 - Math.exp(-dt * (rmsTarget > this._cameraRmsEnvelope ? 22 : 5));
-        this._cameraRmsEnvelope += (rmsTarget - this._cameraRmsEnvelope) * rmsAlpha;
+        const target = Math.max(rmsTarget, fallbackTarget);
+        const rmsAlpha = 1 - Math.exp(-dt * (target > this._cameraRmsEnvelope ? 22 : 5));
+        this._cameraRmsEnvelope += (target - this._cameraRmsEnvelope) * rmsAlpha;
         this._cameraAudioDrive = this._cameraRmsEnvelope;
-        this._cameraBeatPulse *= Math.exp(-dt * 4.5);
+        this._cameraBeatPulse = Math.max(
+            this._cameraBeatPulse * Math.exp(-dt * 4.5),
+            fallbackTarget * 0.16
+        );
         return;
     }
 
@@ -549,20 +564,29 @@ _updateSceneDynamics(dt) {
     const safeDt = Math.max(0, Math.min(dt, 0.1));
     this._updateCameraBeatPulse(safeDt);
 
-    // Noticeable osu!-style camera pulse: actual dolly zoom plus a small FOV
-    // change. No vertical movement or rotation. Audio controls both the steady
-    // groove and the sharper bass-hit accents.
-    if (this._camera?.camera) {
-        const pulseTarget = Math.max(0.035, Math.min(0.82,
-            0.045 + this._cameraAudioDrive * 0.24 + this._cameraBeatPulse * 0.68
+    // Menu camera zoom is tuned independently from gameplay camera settings.
+    // The maximum is a hard distance cap, so a value of 3 means the camera can
+    // move at most 3 world units closer to its starting position.
+    const graphics = this.saveData?.graphics || {};
+    const readZoomSetting = (key, fallback, min, max) => {
+        const value = Number(graphics[key]);
+        return Number.isFinite(value)
+            ? Math.max(min, Math.min(max, value))
+            : fallback;
+    };
+    const zoomSpeed = readZoomSetting('menuCameraZoomSpeed', 10, 1, 30);
+    const zoomIntensity = readZoomSetting('menuCameraZoomIntensity', 3, 0, 10);
+    const maxZoomDistance = readZoomSetting('menuCameraZoomMax', 3, 0, 10);
+
+    if (this._camera?.camera && this._cameraBasePosition) {
+        const pulseTarget = Math.max(0, Math.min(1,
+            Math.max(audioDrive, beatPulse)
         ));
-        const pulseRate = pulseTarget > this._cameraPulse ? 28 : 6.8;
-        const pulseAlpha = 1 - Math.exp(-safeDt * pulseRate);
+        const pulseAlpha = 1 - Math.exp(-safeDt * zoomSpeed);
         this._cameraPulse += (pulseTarget - this._cameraPulse) * pulseAlpha;
 
-        // Keep the effect as a short, readable dolly pulse. No second FOV zoom:
-        // this avoids the overly close framing from stacking two zoom methods.
-        const zoomDistance = 0.025 + this._cameraPulse * 0.72;
+        const rawZoomDistance = Math.max(0, this._cameraPulse) * zoomIntensity;
+        const zoomDistance = Math.min(maxZoomDistance, rawZoomDistance);
         this._camera.setPosition(
             this._cameraBasePosition.x,
             this._cameraBasePosition.y,
