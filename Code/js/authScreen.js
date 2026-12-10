@@ -6,7 +6,7 @@ const AuthScreen = {
     _panel: null,
 
     // saveData: the locally loaded SaveData object (will be mutated on login)
-    show(saveData, onDone) {
+    show(saveData, onDone, sessionNotice = '') {
         this._onDone = onDone;
         if (this._panel) this._panel.close();
         else if (this._el) this._el.remove();
@@ -23,6 +23,7 @@ const AuthScreen = {
             tabsClass: 'vh-tabs', tabClass: 'vh-tab', tabActiveClass: 'is-active',
             tabDataAttribute: 'data-auth-mode', tabsLabel: 'Account mode',
             body: `
+                ${sessionNotice ? `<div class="auth-session-notice" role="alert" aria-live="assertive"><strong>SECURITY NOTICE</strong><span>${VoidUI.esc(sessionNotice)}</span></div>` : ''}
                 <form class="auth-form" id="auth-form" novalidate>
                     <label class="vh-sr-only" for="auth-username">Username</label>
                     <input class="vh-input auth-input" id="auth-username" maxlength="17" placeholder="USERNAME (MAX 17 CHARS)" autocomplete="username" spellcheck="false" required>
