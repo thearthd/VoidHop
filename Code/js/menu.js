@@ -579,9 +579,11 @@ _updateSceneDynamics(dt) {
     const maxZoomDistance = readZoomSetting('menuCameraZoomMax', 3, 0, 10);
 
     if (this._camera?.camera && this._cameraBasePosition) {
-        const pulseTarget = Math.max(0, Math.min(1,
-            Math.max(audioDrive, beatPulse)
-        ));
+        // Read the detector values from this Menu instance. These are updated
+        // by _updateCameraBeatPulse() above on every frame.
+        const audioDrive = Math.max(0, Math.min(1, Number(this._cameraAudioDrive) || 0));
+        const beatPulse = Math.max(0, Math.min(1, Number(this._cameraBeatPulse) || 0));
+        const pulseTarget = Math.max(audioDrive, beatPulse);
         const pulseAlpha = 1 - Math.exp(-safeDt * zoomSpeed);
         this._cameraPulse += (pulseTarget - this._cameraPulse) * pulseAlpha;
 
