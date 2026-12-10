@@ -28,9 +28,7 @@ this._entities = new EntityPool();
         this._streakParticles = [];
         this._streakMaterials = [];
         this._audioEnergy = 0;
-        this._audioBounce = 0;
         this._cameraBaseFov = 55;
-        this._cameraBasePosition = [-1.5, 2.5, 10];
     }
 
 show(assets) {
@@ -118,7 +116,6 @@ applyGraphicsSettings() {
     this._streakMaterials = [];
     this._flybySpawnTimer = 0.35;
     this._audioEnergy = 0;
-    this._audioBounce = 0;
     this._setupScene(this._lastAssets);
 }
 
@@ -281,10 +278,8 @@ b.entity.setLocalScale(bw, h, 0.001);
 
 _buildAmbientStreaks() {
     if (this.saveData.graphics?.particles === false) return;
-
     this._streakParticles = [];
     this._streakMaterials = [];
-
     const makeMaterial = color => {
         const material = new pc.StandardMaterial();
         material.diffuse = new pc.Color(0, 0, 0);
@@ -298,38 +293,26 @@ _buildAmbientStreaks() {
         this._streakMaterials.push(material);
         return material;
     };
-
     const cyanMaterial = makeMaterial(new pc.Color(0.10, 0.78, 1.0));
     const violetMaterial = makeMaterial(new pc.Color(0.55, 0.18, 1.0));
     const count = this.saveData.lowDetail ? 18 : 42;
-
     for (let i = 0; i < count; i++) {
         const entity = new pc.Entity('menu_warp_streak_' + i);
-        entity.addComponent('render', {
-            type: 'box',
-            castShadows: false,
-            receiveShadows: false,
-        });
-
+        entity.addComponent('render', { type: 'box', castShadows: false, receiveShadows: false });
         const material = i % 5 === 0 ? violetMaterial : cyanMaterial;
         entity.render.meshInstances[0].material = material;
-
         const particle = {
-            entity,
-            material,
-            baseX: (Math.random() - 0.5) * 12,
-            baseY: (Math.random() - 0.5) * 9,
-            z: -125 - Math.random() * 42,
-            speed: 48 + Math.random() * 42,
-            length: 0.35 + Math.random() * 0.9,
+            entity, material,
+            x: -42 + Math.random() * 66,
+            y: -7 + Math.random() * 15,
+            z: -7 - Math.random() * 9,
+            speed: 17 + Math.random() * 17,
+            length: 0.4 + Math.random() * 1.1,
             thickness: 0.008 + Math.random() * 0.009,
-            angle: 0,
+            angle: (Math.random() - 0.5) * 7,
         };
-        particle.angle = Math.atan2(particle.baseY, particle.baseX) * 180 / Math.PI + 90
-            + (Math.random() - 0.5) * 20;
-
         entity.setLocalScale(particle.length, particle.thickness, particle.thickness);
-        entity.setPosition(particle.baseX, particle.baseY, particle.z);
+        entity.setPosition(particle.x, particle.y, particle.z);
         entity.setEulerAngles(0, 0, particle.angle);
         this.app.root.addChild(entity);
         this._entities.push(entity);
@@ -339,80 +322,57 @@ _buildAmbientStreaks() {
 
 _updateAmbientStreaks(dt, energy) {
     for (const particle of this._streakParticles || []) {
-        particle.z += particle.speed * dt * (1 + energy * 0.16);
-
-        // Expand outward as each particle approaches the camera. This creates
-        // a proper forward-rush effect instead of a collection of orbiting dots.
-        const progress = Math.max(0, Math.min(1, (particle.z + 167) / 162));
-        const spread = 1 + progress * 2.55;
-        particle.entity.setPosition(
-            particle.baseX * spread,
-            particle.baseY * spread,
-            particle.z
-        );
-        particle.entity.setLocalScale(
-            particle.length * (0.65 + progress * 0.85),
-            particle.thickness,
-            particle.thickness
-        );
-
-        if (particle.z > 1.5) {
-            particle.baseX = (Math.random() - 0.5) * 12;
-            particle.baseY = (Math.random() - 0.5) * 9;
-            particle.z = -125 - Math.random() * 42;
-            particle.speed = 48 + Math.random() * 42;
-            particle.length = 0.35 + Math.random() * 0.9;
-            particle.angle = Math.atan2(particle.baseY, particle.baseX) * 180 / Math.PI + 90
-                + (Math.random() - 0.5) * 20;
+        // Move only on world X: screen left to right, with fixed depth/height.
+        particle.x += particle.speed * dt * (1 + energy * 0.08);
+        particle.entity.setPosition(particle.x, particle.y, particle.z);
+        if (particle.x > 34) {
+            particle.x = -38 - Math.random() * 12;
+            particle.y = -7 + Math.random() * 15;
+            particle.z = -7 - Math.random() * 9;
+            particle.speed = 17 + Math.random() * 17;
+            particle.length = 0.4 + Math.random() * 1.1;
+            particle.angle = (Math.random() - 0.5) * 7;
             particle.entity.setEulerAngles(0, 0, particle.angle);
+            particle.entity.setLocalScale(particle.length, particle.thickness, particle.thickness);
         }
     }
 }
 
 _buildFlybyObjects() {
     this._flybyObjects = [];
-    this._flybySpawnTimer = 0.45;
+    this._flybySpawnTimer = 0.35;
     this._flybySpawnInterval = 1.45;
     this._lastFlybyType = null;
 }
 
 _spawnFlybyObject() {
     if (this.saveData.graphics?.models === false || this._flybyObjects.length >= 4) return;
-
     const available = this._flybyTypes.filter(type => this._lastAssets?.[type]?.resource);
     if (!available.length) return;
-
     let choices = available.filter(type => type !== this._lastFlybyType);
     if (!choices.length) choices = available;
     const type = choices[Math.floor(Math.random() * choices.length)];
     const asset = this._lastAssets[type];
-
     try {
         const entity = asset.resource.instantiateRenderEntity();
         if (!entity) return;
-
-        // Match gameplay's model scale, spawn positions, rotation and travel path.
-        const scale = 0.2 + Math.random() * 0.5;
-        const side = Math.random() < 0.5 ? -1 : 1;
-        const x = side * 10;
-        const y = -2 + Math.random() * 6;
+        const scale = 0.18 + Math.random() * 0.24;
+        const x = -34 - Math.random() * 5;
+        const y = -5.5 + Math.random() * 12;
+        const z = -9 - Math.random() * 7;
         const rx = (Math.random() - 0.5) * 14;
         let ry = (Math.random() - 0.5) * 14;
         const rz = (Math.random() - 0.5) * 14;
         if (type === 'spaceship') ry += 90;
-
         entity.setLocalScale(scale, scale, scale);
-        entity.setPosition(x, y, -100);
+        entity.setPosition(x, y, z);
         entity.setEulerAngles(rx, ry, rz);
         this.app.root.addChild(entity);
         this._entities.push(entity);
-
         this._flybyObjects.push({
-            entity, type, x, y, z: -100, side,
-            driftX: -side * (0.6 + Math.random() * 1.2),
-            rx, ry, rz,
+            entity, type, x, y, z, rx, ry, rz,
             spinDir: Math.random() < 0.5 ? 1 : -1,
-            speed: VOIDHOP.SPEED.BASE * 3,
+            speed: 13 + Math.random() * 8,
             phase: Math.random() * Math.PI * 2,
         });
         this._lastFlybyType = type;
@@ -429,29 +389,21 @@ _updateFlybyObjects(dt, energy) {
             ? 0.55
             : this._flybySpawnInterval + Math.random() * 0.45;
     }
-
     for (let i = this._flybyObjects.length - 1; i >= 0; i--) {
         const object = this._flybyObjects[i];
-        object.z += object.speed * dt * (1 + energy * 0.08);
-        const progress = Math.max(0, Math.min(1, (object.z + 100) / 98));
-        const x = object.x + object.driftX * progress;
-        const y = object.y + Math.sin(this._t * 0.7 + object.phase) * 0.13;
-        object.entity.setPosition(x, y, object.z);
-
-        if (object.type === 'spacestation' || object.type === 'planet') {
-            object.ry += dt * 20;
-        } else if (object.type === 'asteroid') {
-            object.rx += dt * 25;
-            object.ry += dt * 18;
-            object.rz += dt * 12;
-        } else if (object.type === 'spaceship') {
-            object.rz += dt * 20 * object.spinDir;
-        }
+        // Preserve depth and cross the background horizontally from left to right.
+        object.x += object.speed * dt * (1 + energy * 0.05);
+        object.entity.setPosition(
+            object.x,
+            object.y + Math.sin(this._t * 0.7 + object.phase) * 0.035,
+            object.z
+        );
+        if (object.type === 'spacestation' || object.type === 'planet') object.ry += dt * 20;
+        else if (object.type === 'asteroid') {
+            object.rx += dt * 25; object.ry += dt * 18; object.rz += dt * 12;
+        } else if (object.type === 'spaceship') object.rz += dt * 20 * object.spinDir;
         object.entity.setEulerAngles(object.rx, object.ry, object.rz);
-
-        // Keep the models behind the menu ball and platform; they sweep through
-        // the background rather than crossing in front of the menu centerpiece.
-        if (object.z > -2.5) {
+        if (object.x > 38) {
             try { object.entity.destroy(); } catch (e) {}
             this._entities.remove(object.entity);
             this._flybyObjects.splice(i, 1);
@@ -461,50 +413,22 @@ _updateFlybyObjects(dt, energy) {
 
 _updateSceneDynamics(dt) {
     const energy = Math.max(0, Math.min(1, this._audioEnergy || 0));
-    const drive = 0.35 + energy * 0.65;
-
-    // Continuous camera motion is deliberately never gated by a beat detector.
-    // It keeps a medium-strength bounce running all the time; the audio envelope
-    // gently changes its rate and depth as the soundtrack gets louder or softer.
-    const phase = this._t * (7.2 + energy * 1.8);
-    const bounce = Math.sin(phase) * (0.095 + drive * 0.035)
-        + Math.sin(phase * 0.5 + 0.8) * 0.018;
-    this._audioBounce = bounce;
-
+    // The camera is fixed in place. Audio changes only the lens FOV for a
+    // direct zoom response; there is no position or rotation animation.
     if (this._camera?.camera) {
-        const targetFov = this._cameraBaseFov - energy * 0.75 + Math.sin(phase) * 0.10;
+        const targetFov = this._cameraBaseFov - energy * 8.0;
         const fovAlpha = 1 - Math.exp(-dt * 5.0);
         this._camera.camera.fov += (targetFov - this._camera.camera.fov) * fovAlpha;
-
-        const base = this._cameraBasePosition;
-        this._camera.setPosition(
-            base[0] + Math.sin(this._t * 0.22) * 0.035,
-            base[1] + bounce,
-            base[2] - energy * 0.06 + Math.cos(phase * 0.5) * 0.02
-        );
-        this._camera.setEulerAngles(
-            -6 + Math.sin(phase) * 0.16,
-            2 + Math.sin(phase * 0.5) * 0.10,
-            Math.sin(phase) * 0.10
-        );
     }
-
-    const ballY = 1.05 + Math.sin(this._t * 1.1) * 0.22 + bounce * 0.42;
+    const ballY = 1.05 + Math.sin(this._t * 1.1) * 0.22;
     if (this._ballEntity) {
-        const scale = 1.25 * (1 + energy * 0.025 + Math.abs(bounce) * 0.025);
+        const scale = 1.25 * (1 + energy * 0.035);
         this._ballEntity.setPosition(0, ballY, 2);
         this._ballEntity.setLocalScale(scale, scale, scale);
     }
     if (this._ringEntity) this._ringEntity.setPosition(0, ballY, 2);
-
-    if (this._hoverEntity) {
-        this._hoverEntity.setPosition(0, -1 + Math.sin(this._t * 0.8) * 0.045 + bounce * 0.24, 2);
-    }
-
-    if (this._specLight?.light) {
-        this._specLight.light.intensity = 0.45 + energy * 0.45;
-    }
-
+    if (this._hoverEntity) this._hoverEntity.setPosition(0, -1 + Math.sin(this._t * 0.8) * 0.045, 2);
+    if (this._specLight?.light) this._specLight.light.intensity = 0.45 + energy * 0.45;
     this._updateAmbientStreaks(dt, energy);
     this._updateFlybyObjects(dt, energy);
 }
@@ -512,7 +436,6 @@ _updateSceneDynamics(dt) {
 _setupScene(assets) {
     const cam = new pc.Entity('menu_cam');
     this._cameraBaseFov = 55;
-    this._cameraBasePosition = [-1.5, 2.5, 10];
     cam.addComponent('camera', {
         fov: this._cameraBaseFov,
         clearColor: new pc.Color(0, 0, 0, 0),
