@@ -3,204 +3,67 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#080a13">
-  <meta name="description" content="VoidHop is a momentum-driven arcade platformer. Leap between floating platforms, chain movement, collect rewards, unlock cosmetics, and chase your next high score.">
+  <meta name="theme-color" content="#11131a">
+  <meta name="description" content="VoidHop is a browser arcade platformer. Leap between floating platforms, collect rewards, and chase your best run.">
   <meta property="og:type" content="website">
   <meta property="og:title" content="VoidHop — Keep moving. Don't fall.">
-  <meta property="og:description" content="A momentum-driven arcade platformer set in the void. Play in your browser.">
+  <meta property="og:description" content="A browser arcade platformer about timing, momentum, and staying above the void.">
   <meta property="og:url" content="https://thearthd.github.io/VoidHop/">
-  <meta property="og:image" content="https://thearthd.github.io/VoidHop/play/Textures/Menu/VH%20menu.jpg">
-  <meta name="twitter:card" content="summary_large_image">
+  <link rel="canonical" href="https://thearthd.github.io/VoidHop/">
+  <link rel="stylesheet" href="./site-assets/landing.css">
   <title>VoidHop — Keep moving. Don't fall.</title>
-  <link rel="icon" type="image/png" href="play/Textures/General/favicon-32x32.png">
-  <link rel="stylesheet" href="site-assets/voidhop.css">
 </head>
 <body>
-  <a class="skip-link" href="#main">Skip to content</a>
-  <div class="site-noise" aria-hidden="true"></div>
-
-  <header class="site-header" id="top">
-    <div class="header-inner wrap">
-      <a class="brand" href="./" aria-label="VoidHop home">
-        <span class="brand-mark"><img src="play/Textures/General/logo.png" alt="" onerror="this.style.display='none'"></span>
-        <span class="brand-name">VOID<span>HOP</span><small>ARCADE PLATFORMER</small></span>
-      </a>
-      <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="primary-nav" aria-label="Open navigation">
-        <span></span><span></span>
-      </button>
-      <nav class="primary-nav" id="primary-nav" aria-label="Main navigation">
-        <a href="#features">Features</a>
-        <a href="#modes">Game modes</a>
-        <a href="#powerups">Power-ups</a>
-        <a href="#roadmap">Roadmap</a>
-        <a href="#about">About</a>
-        <a href="privacy.html">Policies</a>
-        <a class="nav-play" href="play/">Play VoidHop <span aria-hidden="true">↗</span></a>
-      </nav>
-    </div>
+  <header class="site-header">
+    <a class="brand" href="./">VoidHop</a>
+    <nav aria-label="Main navigation">
+      <a href="./about.html">About</a>
+      <a href="./privacy.html">Privacy</a>
+      <a href="./terms.html">Terms</a>
+    </nav>
   </header>
 
-  <main id="main">
-    <section class="hero wrap" aria-labelledby="hero-title">
-      <div class="hero-copy">
-        <div class="eyebrow"><span class="status-dot"></span> A browser game built for one more run</div>
-        <h1 id="hero-title">KEEP MOVING.<br><span>DON'T FALL.</span></h1>
-        <p class="hero-lede">Find your rhythm above the void. Leap across shifting platforms, build momentum, grab power-ups, and push your best run a little further.</p>
-        <div class="hero-actions">
-          <a class="button button-primary" href="play/">PLAY VOIDHOP <span aria-hidden="true">↗</span></a>
-          <a class="button button-quiet" href="#features">Explore the game <span aria-hidden="true">↓</span></a>
-        </div>
-        <div class="hero-note"><span class="note-icon">◎</span><span>Plays in your browser</span><i></i><span>Desktop and mobile</span><i></i><span>Guest play available</span></div>
+  <main>
+    <section class="hero" aria-labelledby="hero-title">
+      <p class="eyebrow">BROWSER ARCADE PLATFORMER</p>
+      <h1 id="hero-title">Keep moving.<br>Don't fall.</h1>
+      <p class="intro">Leap between floating platforms, build momentum, collect rewards, and push your next run a little further.</p>
+      <div class="actions">
+        <a class="play-button" href="./play/">Play VoidHop <span aria-hidden="true">→</span></a>
+        <a class="github-link" href="https://github.com/thearthd/VoidHop">View on GitHub</a>
       </div>
-      <div class="hero-art" aria-label="VoidHop game artwork">
-        <div class="art-orbit orbit-one"></div><div class="art-orbit orbit-two"></div>
-        <div class="art-glow"></div>
-        <div class="art-image-frame">
-          <img src="play/Textures/Menu/VH menu.jpg" alt="VoidHop's atmospheric in-game menu artwork" class="art-image" onerror="this.closest('.art-image-frame').classList.add('image-missing')">
-          <div class="art-image-fallback"><span>VH</span><small>THE VOID IS WAITING</small></div>
-          <div class="art-scanline"></div>
-        </div>
-        <div class="art-stamp"><span>RUN</span><strong>∞</strong><small>BEYOND THE EDGE</small></div>
-        <div class="art-caption"><span class="caption-line"></span><span>DROP IN. LOCK IN. TAKE OFF.</span></div>
-        <div class="floating-chip chip-top"><span class="chip-dot cyan"></span> MOMENTUM MATTERS</div>
-        <div class="floating-chip chip-bottom"><span class="chip-dot violet"></span> EVERY RUN IS A NEW CHANCE</div>
-      </div>
+      <p class="note">Free to play in your browser · Desktop and mobile</p>
     </section>
 
-    <section class="quick-facts wrap" aria-label="Game highlights">
-      <div class="fact"><strong>3</strong><span>CORE DIFFICULTIES</span></div>
-      <div class="fact"><strong>8</strong><span>POWER-UPS</span></div>
-      <div class="fact"><strong>5</strong><span>PLAY LANES</span></div>
-      <div class="fact"><strong>∞</strong><span>ROOM TO IMPROVE</span></div>
+    <section class="features" aria-label="Game features">
+      <article>
+        <h2>Find your rhythm</h2>
+        <p>Time your jumps and landings as the speed and challenge increase.</p>
+      </article>
+      <article>
+        <h2>Choose your challenge</h2>
+        <p>Play Easy, Medium, or Hard. Try the Coinless Easy challenge too.</p>
+      </article>
+      <article>
+        <h2>Make each run count</h2>
+        <p>Use power-ups, collect rewards, unlock cosmetics, and chase high scores.</p>
+      </article>
     </section>
 
-    <section class="section wrap" id="features">
-      <div class="section-heading">
-        <div><div class="eyebrow">01 / THE EXPERIENCE</div><h2>MORE THAN A JUMP.</h2></div>
-        <p>Every landing is a decision. Every gap asks for timing. Keep control as the pace rises and the route gets tougher.</p>
-      </div>
-      <div class="feature-grid">
-        <article class="feature-card feature-wide feature-movement">
-          <div class="feature-number">01</div><div class="feature-icon">⌁</div>
-          <h3>Stay in motion</h3>
-          <p>Move between lanes, time your jumps, use boosts, and slam back toward the platforms. Learn the rhythm and make every movement count.</p>
-          <div class="lane-graphic" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><b></b></div>
-        </article>
-        <article class="feature-card feature-power">
-          <div class="feature-number">02</div><div class="feature-icon">✳</div>
-          <h3>Change the run</h3>
-          <p>Power-ups can rescue a fall, bend gravity, multiply scoring, or turn platforms into a coin route.</p>
-          <div class="power-orbs" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-        </article>
-        <article class="feature-card feature-progression">
-          <div class="feature-number">03</div><div class="feature-icon">◇</div>
-          <h3>Build your collection</h3>
-          <p>Collect coins and fragments, earn progression rewards, and personalize your ball, tile bundle, and music.</p>
-          <div class="collection-art" aria-hidden="true"><span class="collect-coin">◎</span><span class="collect-fragment">✦</span><span class="collect-ring"></span></div>
-        </article>
-        <article class="feature-card feature-wide feature-competition">
-          <div class="feature-number">04</div><div class="feature-icon">↗</div>
-          <h3>Chase the leaderboard</h3>
-          <p>Push for a personal best, qualify for a leaderboard category, and submit eligible runs for review. Approved entries become part of the public standings.</p>
-          <a class="text-link" href="play/">Take your shot <span aria-hidden="true">→</span></a>
-        </article>
-      </div>
-    </section>
-
-    <section class="modes-band" id="modes">
-      <div class="wrap modes-inner">
-        <div class="section-heading section-heading-light">
-          <div><div class="eyebrow">02 / PICK YOUR PACE</div><h2>HOW FAR CAN<br>YOU GO?</h2></div>
-          <p>Choose a difficulty that suits your run. Tighter platforms and faster progression raise the pressure.</p>
-        </div>
-        <div class="mode-grid">
-          <article class="mode-card mode-easy"><div class="mode-top"><span>01</span><span class="mode-label">START HERE</span></div><h3>EASY</h3><p>Roomier platforms and a steady speed increase. A place to learn the movement and find your flow.</p><div class="mode-spec"><b>3 × 3</b><span>PLATFORM SIZE</span></div></article>
-          <article class="mode-card mode-medium"><div class="mode-top"><span>02</span><span class="mode-label">STEP IT UP</span></div><h3>MEDIUM</h3><p>Smaller landing zones, a higher score multiplier, and faster speed progression.</p><div class="mode-spec"><b>2 × 2</b><span>PLATFORM SIZE</span></div></article>
-          <article class="mode-card mode-hard"><div class="mode-top"><span>03</span><span class="mode-label">NO ROOM FOR ERROR</span></div><h3>HARD</h3><p>Compact platforms and the fastest speed progression. Stay sharp from the first jump.</p><div class="mode-spec"><b>1 × 1</b><span>PLATFORM SIZE</span></div></article>
-        </div>
-        <div class="coinless-callout"><span class="coinless-icon">◉</span><div><strong>COINLESS EASY CHALLENGE</strong><p>A separate leaderboard challenge for qualifying Easy runs with zero coins collected.</p></div><span class="coinless-tag">NO COINS. JUST SKILL.</span></div>
-      </div>
-    </section>
-
-    <section class="section wrap" id="powerups">
-      <div class="section-heading">
-        <div><div class="eyebrow">03 / FLIP THE MOMENTUM</div><h2>POWER UP YOUR RUN.</h2></div>
-        <p>Eight different effects can change how you move, score, and survive. Learn what each one does and use the moment.</p>
-      </div>
-      <div class="powerup-grid">
-        <article class="powerup-card"><span class="powerup-symbol wings">✧</span><div><h3>Void Wings</h3><p>Save yourself from one fall. A second chance, when you need it most.</p></div></article>
-        <article class="powerup-card"><span class="powerup-symbol moon">☾</span><div><h3>Lunar Drift</h3><p>Reduce gravity and float farther between platforms.</p></div></article>
-        <article class="powerup-card"><span class="powerup-symbol star">✦</span><div><h3>Stardust Ascent</h3><p>Enter Coin Heaven and collect coins raining from above.</p></div></article>
-        <article class="powerup-card"><span class="powerup-symbol rift">⌁</span><div><h3>Rift Step</h3><p>Gain an extra rift jump while airborne.</p></div></article>
-        <article class="powerup-card"><span class="powerup-symbol drive">ϟ</span><div><h3>Hyperdrive</h3><p>Increase speed and earn bonus coins while it is active.</p></div></article>
-        <article class="powerup-card"><span class="powerup-symbol tiles">▰</span><div><h3>Giant Tiles</h3><p>Grow platforms to make your landings more forgiving.</p></div></article>
-        <article class="powerup-card"><span class="powerup-symbol frenzy">◎</span><div><h3>Coin Frenzy</h3><p>Spawn extra coins across the platforms while the effect lasts.</p></div></article>
-        <article class="powerup-card"><span class="powerup-symbol surge">×</span><div><h3>Score Surge</h3><p>Add two to your score multiplier and make each move count.</p></div></article>
-      </div>
-    </section>
-
-    <section class="customize-section">
-      <div class="wrap customize-inner">
-        <div class="customize-copy">
-          <div class="eyebrow">04 / MAKE IT YOURS</div>
-          <h2>YOUR RUN.<br><span>YOUR LOOK.</span></h2>
-          <p>Build a collection as you play. Change your ball, equip a tile bundle, preview cosmetics, and choose the soundtrack that follows you into the void.</p>
-          <ul class="check-list"><li>Ball skins and 3D previews</li><li>Tile bundles with their own look</li><li>Unlockable songs and menu music</li><li>Inventory, shop, and Battle Pass rewards</li></ul>
-          <a class="button button-outline" href="play/">EXPLORE YOUR COLLECTION <span aria-hidden="true">↗</span></a>
-        </div>
-        <div class="customize-visual">
-          <div class="skin-card skin-card-main"><img src="play/Textures/ItemPreview/Balls/voidball.jpg" alt="VoidHop ball skin preview" loading="lazy"><span>VOID BALL</span></div>
-          <div class="skin-card skin-card-small skin-card-disco"><img src="play/Textures/ItemPreview/TileBundles/Disco.png" alt="Disco tile bundle preview" loading="lazy"><span>DISCO</span></div>
-          <div class="skin-card skin-card-small skin-card-trampoline"><img src="play/Textures/ItemPreview/TileBundles/Trampoline.jpg" alt="Trampoline tile bundle preview" loading="lazy"><span>TRAMPOLINE</span></div>
-          <div class="customize-orbit" aria-hidden="true"></div>
-        </div>
-      </div>
-    </section>
-
-    <section class="section wrap" id="roadmap">
-      <div class="section-heading">
-        <div><div class="eyebrow">05 / WHAT'S NEXT</div><h2>THE VOID KEEPS GROWING.</h2></div>
-        <p>VoidHop is an evolving project. These are the areas planned for continued development; details and timing may change.</p>
-      </div>
-      <div class="roadmap-grid">
-        <article class="roadmap-card"><span class="roadmap-state state-building">IN DEVELOPMENT</span><div class="roadmap-index">01</div><h3>More ways to customize</h3><p>Continue expanding the collection with new cosmetic looks, tile styles, and music options.</p></article>
-        <article class="roadmap-card"><span class="roadmap-state state-planned">PLANNED DIRECTION</span><div class="roadmap-index">02</div><h3>More world events</h3><p>Keep the game fresh with announcements, update notes, and limited-time event content.</p></article>
-        <article class="roadmap-card"><span class="roadmap-state state-building">ONGOING WORK</span><div class="roadmap-index">03</div><h3>Fairer, clearer competition</h3><p>Continue refining run validation, leaderboard review, and the information players receive about submitted scores.</p></article>
-        <article class="roadmap-card"><span class="roadmap-state state-planned">ONGOING WORK</span><div class="roadmap-index">04</div><h3>Gameplay and mobile polish</h3><p>Keep improving responsiveness, controls, performance, and the feel of every run.</p></article>
-      </div>
-      <p class="roadmap-footnote">Roadmap items are goals, not release guarantees. No release dates are promised.</p>
-    </section>
-
-    <section class="info-strip">
-      <div class="wrap info-strip-inner">
-        <div><div class="eyebrow">GOOD TO KNOW</div><h2>PLAY ONLINE.<br>KEEP YOUR RUN CLOSE.</h2></div>
-        <div class="info-columns">
-          <article><span class="info-mini-icon">⌘</span><h3>Browser-first</h3><p>Launch from the Play button. No separate desktop installer is required.</p></article>
-          <article><span class="info-mini-icon">◌</span><h3>Offline capable</h3><p>Previously cached game files may remain playable offline. Cloud features need an internet connection.</p></article>
-          <article><span class="info-mini-icon">⇧</span><h3>Guest or account</h3><p>Guest play is available. Accounts enable cloud saves and online features.</p></article>
-        </div>
-      </div>
-    </section>
-
-    <section class="section wrap about-section" id="about">
-      <div class="about-mark"><img src="play/Textures/General/logo.png" alt="VoidHop logo" loading="lazy" onerror="this.style.display='none';this.parentElement.classList.add('image-missing')"><span class="about-mark-fallback">VH</span></div>
-      <div class="about-copy"><div class="eyebrow">06 / ABOUT VOIDHOP</div><h2>A SMALL STEP.<br>A HUGE DROP.</h2><p>VoidHop is a browser-based arcade platformer about movement, timing, and pushing your limits. You guide a ball across a path of floating platforms, build speed, collect rewards, and try to keep the run alive as the challenge ramps up.</p><p>The project combines fast gameplay with unlockable cosmetics, progression, power-ups, and online leaderboards. Whether you're learning the routes or chasing a new high score, the goal is simple: keep moving.</p><div class="about-links"><a class="text-link" href="https://github.com/thearthd/VoidHop" target="_blank" rel="noopener">View the project on GitHub <span aria-hidden="true">↗</span></a><a class="text-link" href="https://github.com/thearthd/VoidHop/issues" target="_blank" rel="noopener">Report a bug or share feedback <span aria-hidden="true">↗</span></a></div></div>
-    </section>
-
-    <section class="final-cta">
-      <div class="cta-grid" aria-hidden="true"></div>
-      <div class="wrap final-cta-inner"><div class="eyebrow">YOUR NEXT RUN STARTS HERE</div><h2>READY TO<br><span>DROP IN?</span></h2><p>Find your footing. Catch your rhythm. See how far you can go.</p><a class="button button-primary button-large" href="play/">PLAY VOIDHOP NOW <span aria-hidden="true">↗</span></a></div>
+    <section class="roadmap" aria-label="Upcoming development">
+      <h2>More to come.</h2>
+      <p>New cosmetics, events, and continued gameplay improvements are planned. Development priorities may change.</p>
     </section>
   </main>
 
   <footer class="site-footer">
-    <div class="wrap footer-main">
-      <a class="brand footer-brand" href="./"><span class="brand-mark"><img src="play/Textures/General/logo.png" alt="" loading="lazy" onerror="this.style.display='none'"></span><span class="brand-name">VOID<span>HOP</span><small>ARCADE PLATFORMER</small></span></a>
-      <p>Keep moving. Don't fall.</p>
-      <div class="footer-links"><a href="about.html">About</a><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a><a href="https://github.com/thearthd/VoidHop" target="_blank" rel="noopener">GitHub ↗</a></div>
+    <span>© 2026 VoidHop</span>
+    <div class="footer-links">
+      <a href="./about.html">About</a>
+      <a href="./privacy.html">Privacy</a>
+      <a href="./terms.html">Terms</a>
+      <a href="https://github.com/thearthd/VoidHop">GitHub</a>
     </div>
-    <div class="wrap footer-bottom"><span>© <span data-year>2026</span> VoidHop. Game content belongs to its respective rights holders.</span><span>BUILT FOR THE NEXT RUN <b>✦</b></span></div>
   </footer>
-  <script src="site-assets/voidhop.js" defer></script>
 </body>
 </html>
