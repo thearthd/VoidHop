@@ -1,7 +1,7 @@
 /* VoidHop offline cache. Each hosting origin keeps its own independent cache. */
 'use strict';
 
-const CACHE_VERSION = 'voidhop-offline-v49-newsfx-live-highscore-reel';
+const CACHE_VERSION = 'voidhop-offline-v50-github-pages-local-assets';
 const SHELL_CACHE = CACHE_VERSION + '-shell';
 const FILE_CACHE = CACHE_VERSION + '-files';
 const ASSET_CACHE = CACHE_VERSION + '-remote-assets';

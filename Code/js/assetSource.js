@@ -6,12 +6,23 @@
     const OWNER = 'thearthd';
     const REPOSITORY = 'VoidHop';
     const COMMIT = 'e09daf1';
-    const CDN_BASE = `https://cdn.jsdelivr.net/gh/${OWNER}/${REPOSITORY}@${COMMIT}/`;
-    const RAW_BASE = `https://raw.githubusercontent.com/${OWNER}/${REPOSITORY}/${COMMIT}/`;
+    const REMOTE_CDN_BASE = `https://cdn.jsdelivr.net/gh/${OWNER}/${REPOSITORY}@${COMMIT}/`;
+    const REMOTE_RAW_BASE = `https://raw.githubusercontent.com/${OWNER}/${REPOSITORY}/${COMMIT}/`;
 
-    self.__VOIDHOP_ASSET_COMMIT__ = COMMIT;
-    // jsDelivr is the primary host. GitHub Raw is used only when the primary
-    // request fails, so successful asset traffic stays on the CDN.
+    // GitHub Pages publishes a self-contained site: the game shell plus the
+    // Audio/, Models/ and Textures/ folders. When that is the active origin,
+    // load those same-origin files instead of the CDN so github.io does not
+    // depend on a third party. Everywhere else keeps the pinned jsDelivr
+    // bundle, with GitHub Raw as the per-file fallback.
+    const IS_GITHUB_PAGES = /(^|\.)github\.io$/i.test(self.location.hostname || '');
+    const SITE_BASE = new URL('./', self.location.href).href;
+    const CDN_BASE = IS_GITHUB_PAGES ? SITE_BASE : REMOTE_CDN_BASE;
+    const RAW_BASE = IS_GITHUB_PAGES ? REMOTE_CDN_BASE : REMOTE_RAW_BASE;
+
+    self.__VOIDHOP_ASSET_COMMIT__ = IS_GITHUB_PAGES ? 'local' : COMMIT;
+    self.__VOIDHOP_LOCAL_ASSETS__ = IS_GITHUB_PAGES;
+    // CDN_BASE is the primary host for this origin (local files on GitHub
+    // Pages, jsDelivr everywhere else). RAW_BASE is the per-file fallback.
     self.__VOIDHOP_CDN_BASE__ = CDN_BASE;
     self.__VOIDHOP_RAW_BASE__ = RAW_BASE;
 
@@ -31,14 +42,17 @@
 
         let path = '';
         try {
-            const cdnBase = new URL(CDN_BASE);
-            if (parsed.origin === cdnBase.origin && parsed.pathname.startsWith(cdnBase.pathname)) {
-                path = parsed.pathname.slice(cdnBase.pathname.length);
+            // The service-worker route is checked first because on GitHub Pages
+            // the site base and the CDN route share the same origin.
+            const marker = '/__vh_assets__/';
+            const markerIndex = parsed.pathname.indexOf(marker);
+            if (markerIndex >= 0) {
+                path = parsed.pathname.slice(markerIndex + marker.length);
             } else {
-                const marker = '/__vh_assets__/';
-                const markerIndex = parsed.pathname.indexOf(marker);
-                if (markerIndex >= 0) path = parsed.pathname.slice(markerIndex + marker.length);
-                else {
+                const cdnBase = new URL(CDN_BASE);
+                if (parsed.origin === cdnBase.origin && parsed.pathname.startsWith(cdnBase.pathname)) {
+                    path = parsed.pathname.slice(cdnBase.pathname.length);
+                } else {
                     const rawBase = new URL(RAW_BASE);
                     if (parsed.origin === rawBase.origin && parsed.pathname.startsWith(rawBase.pathname)) {
                         return parsed.href;
