@@ -19,6 +19,9 @@ function vhFunctionHeaders(session, includeBuild = true) {
 
 async function vhReadResponse(response) {
     const data = await response.json().catch(() => ({ ok: false, error: 'The server returned an unreadable response.' }));
+    // A second device/browser that signs into the same account replaces the
+    // server token. Clear the old local token on the first authenticated 401.
+    if (response.status === 401) window.Auth?.handleSessionExpired?.(data?.error, response.status);
     if (data?.code === 'CLIENT_UPDATE_REQUIRED') {
         window.__VOIDHOP_VERSION_BLOCKED__ = true;
         window.dispatchEvent(new CustomEvent('voidhopClientUpdateRequired', { detail: data }));

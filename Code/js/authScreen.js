@@ -30,6 +30,7 @@ const AuthScreen = {
                     <input class="vh-input auth-input" id="auth-password" type="password" placeholder="PASSWORD" autocomplete="current-password" required>
                     <div class="auth-error" id="auth-error" role="alert" aria-live="polite"></div>
                     <button type="submit" class="vh-btn vh-btn--primary auth-submit" id="auth-submit">SIGN IN</button>
+                    <p class="auth-legal-note">By signing in or creating an account, you agree to the <a href="#" id="auth-terms-link">Terms of Service</a> and acknowledge the <a href="#" id="auth-privacy-link">Privacy Policy</a>.</p>
                 </form>`,
             footer: `<button type="button" class="vh-btn vh-btn--secondary auth-guest" id="auth-guest">CONTINUE AS GUEST</button>
                 <p class="auth-guest-note">You can play as a guest offline. Offline progress is temporary and is lost if you reload before reconnecting. Cloud accounts, saving, purchases and rewards require internet.</p>`,
@@ -52,6 +53,15 @@ const AuthScreen = {
         const errorEl   = this._el.querySelector('#auth-error');
         const usernameEl = this._el.querySelector('#auth-username');
         const passwordEl = this._el.querySelector('#auth-password');
+
+        this._el.querySelector('#auth-terms-link')?.addEventListener('click', event => {
+            event.preventDefault();
+            window.InfoPanel?.showLegal('terms');
+        });
+        this._el.querySelector('#auth-privacy-link')?.addEventListener('click', event => {
+            event.preventDefault();
+            window.InfoPanel?.showLegal('privacy');
+        });
 
         const setMode = (m) => {
             mode = m;

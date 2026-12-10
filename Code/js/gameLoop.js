@@ -457,6 +457,7 @@ const previewResult = RunEnd.commitPreview(this.saveData, runResult, this._earne
         level:              levelBefore,
         xpNow:              xpBefore,
         cloudSaveStatus:    hasServerTicket ? 'ticketed' : awaitingServerTicket ? 'ticket-pending' : 'local-only',
+        seed:               this._runSeed,
         runResult,
         reviewEvidence,
     });

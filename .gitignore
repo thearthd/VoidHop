@@ -1,0 +1,17 @@
+# Blender source and backup files
+*.blend
+*.blend1
+
+# Windows metadata
+desktop.ini
+
+# Development audio
+Audio/Samples/
+NEWSFX/
+
+# Local Supabase metadata
+supabase/.temp/
+
+# Unused development assets
+Textures/AE/
+Audio/Music/VoidHopMenuThemeOG.mp3

@@ -44,7 +44,8 @@ class PowerupManager {
 
     static KEYS = Object.keys(PowerupManager.DEFINITIONS);
 
-    constructor(app, effects, audio, lowDetail, saveData) {
+    constructor(app, effects, audio, lowDetail, saveData, random = Math.random) {
+        this._random = typeof random === 'function' ? random : Math.random;
         this.app       = app;
         this.effects   = effects;
         this.audio     = audio;
@@ -75,7 +76,7 @@ class PowerupManager {
     // ─── Tile injection ────────────────────────────────────────────────────────
 
     _rollNextInterval() {
-        return 20 + Math.floor(Math.random() * 11); // 20–30
+        return 20 + Math.floor(this._random() * 11); // 20–30
     }
 
     checkPowerupSpawn(tileIndex) {
@@ -101,7 +102,7 @@ class PowerupManager {
             if (withoutLast.length) keys = withoutLast;
         }
         let total = keys.reduce((s, k) => s + defs[k].weight, 0);
-        let r = Math.random() * total;
+        let r = this._random() * total;
         let chosen = keys[0];
         for (const k of keys) {
             r -= defs[k].weight;
@@ -325,11 +326,16 @@ _deactivate(entry) {
         const hyperCount = this.active.filter(a => a.id === 'hyperdrive').length;
         if (hyperCount > 0) {
             const hyperInterval = 0.5 / Math.pow(2, hyperCount - 1);
-            this._hyperCoinTimer = (this._hyperCoinTimer || 0) + dt;
-            if (this._hyperCoinTimer >= hyperInterval) {
+            this._hyperCoinTimer = (this._hyperCoinTimer || 0) + Math.max(0, Number(dt) || 0);
+            // Catch up on long frames instead of silently dropping coin ticks.
+            // The interval remains 0.5 / 2^(active Hyperdrives - 1).
+            let emitted = 0;
+            while (this._hyperCoinTimer + 1e-9 >= hyperInterval && emitted < 128) {
                 this._hyperCoinTimer -= hyperInterval;
                 if (this.onHyperdriveCoin) this.onHyperdriveCoin();
+                emitted++;
             }
+            if (emitted >= 128) this._hyperCoinTimer %= hyperInterval;
         } else {
             this._hyperCoinTimer = 0;
         }

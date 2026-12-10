@@ -172,6 +172,7 @@ removeHUD() {
             VoidUI.row('TILES LANDED', Number(stats.tiles || 0).toLocaleString()),
             VoidUI.row('COINS COLLECTED', `${coinIcon}${Number(stats.coins || 0).toLocaleString()}`, { tone: 'gold' }),
             VoidUI.row('TIME SURVIVED', `${mins}:${String(secs).padStart(2, '0')}`),
+            VoidUI.row('RUN SEED', stats.seed == null ? '—' : String(stats.seed)),
         ].join('');
 
         const xpRows = [

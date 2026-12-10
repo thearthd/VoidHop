@@ -61,7 +61,96 @@ const SkinViewer = (() => {
         });
     }
 
-    function _loadModel(app, pivot, url, scale, onFallback, sharedToken = null) {
+    // All surfaces pass catalog items through this resolver. Item-specific
+    // preview data stays in SKINS/ASSET_URLS; rendering behavior stays here.
+    function _resolvePreviewItem(item = {}) {
+        const resolved = { ...item };
+        let type = String(resolved.type || resolved.itemType || '').toLowerCase();
+        const id = String(resolved.id || resolved.itemId || '');
+        if (!type && typeof SKINS !== 'undefined') {
+            if (SKINS.getBallSkin(id)) type = 'ball_skin';
+            else if (SKINS.getMenuSong(id)) type = 'menu_song';
+            else if (SKINS.getTileBundle(id)) type = 'tile_bundle';
+        }
+        if (!type && /^(coin|coins)$/i.test(id)) type = 'coins';
+        if (!type && /^(fragment|fragments)$/i.test(id)) type = 'fragments';
+        resolved.type = type;
+
+        if (type === 'ball_skin' && !resolved.model && typeof SKINS !== 'undefined') {
+            const skin = SKINS.getBallSkin(id);
+            if (skin) Object.assign(resolved, skin);
+        } else if (type === 'menu_song' || type === 'song') {
+            const song = typeof SKINS !== 'undefined' ? SKINS.getMenuSong(id) : null;
+            resolved.image = resolved.image || resolved.previewImage || song?.image || null;
+        } else if (type === 'fragments' || type === 'fragment') {
+            resolved.model = resolved.model || ASSET_URLS.fragment;
+            resolved.viewerRotation = resolved.viewerRotation || { x: 0, y: 0, z: 0 };
+        } else if (type === 'coins' || type === 'coin') {
+            resolved.model = resolved.model || ASSET_URLS.coin;
+            // Coin GLBs are authored as upright, front-facing models. Keep the
+            // model's local front toward the camera instead of relying on a
+            // surface-specific camera/pivot adjustment.
+            resolved.viewerRotation = resolved.viewerRotation || { x: 0, y: 0, z: 0 };
+        } else if (type === 'tile_bundle' && !resolved.tiles && typeof SKINS !== 'undefined') {
+            const bundle = SKINS.getTileBundle(id);
+            if (bundle) Object.assign(resolved, bundle);
+        }
+
+        return resolved;
+    }
+
+    function _itemRotation(item) {
+        const value = item?.viewerRotation || item?.rotation || null;
+        if (Array.isArray(value)) {
+            return { x: Number(value[0]) || 0, y: Number(value[1]) || 0, z: Number(value[2]) || 0 };
+        }
+        return {
+            x: Number(value?.x) || 0,
+            y: Number(value?.y) || 0,
+            z: Number(value?.z) || 0,
+        };
+    }
+
+    function _imageRotation(item) {
+        return (item?.viewerRotation || item?.rotation)
+            ? _itemRotation(item)
+            : { x: 0, y: 90, z: 0 };
+    }
+
+    function _loadImagePlane(scene, imageUrl, rotation = { x: 0, y: 90, z: 0 }) {
+        if (!scene) return Promise.reject(new Error('The preview scene is not available.'));
+        if (!imageUrl) return Promise.reject(new Error('No preview image was provided.'));
+
+        return VoidHopResourceCache.preloadImages([imageUrl]).then(results => {
+            const img = results?.[0]?.image;
+            if (!img || !img.naturalWidth) throw new Error(`Image preview could not be prepared: ${imageUrl}`);
+            if (!scene.pivot) throw new Error('The preview scene was closed while the image loaded.');
+            _clearPivot(scene.pivot);
+
+            const entity = new pc.Entity('image-plane');
+            entity.addComponent('render', { type: 'plane' });
+            scene.pivot.addChild(entity);
+            entity.setLocalScale(1.6, 1, 1.6);
+            entity.setLocalEulerAngles(rotation.x, rotation.y, rotation.z);
+
+            const texture = new pc.Texture(scene.app.graphicsDevice);
+            texture.setSource(img);
+            const mat = new pc.StandardMaterial();
+            mat.diffuseMap = texture;
+            mat.emissiveMap = texture;
+            mat.emissive = new pc.Color(1, 1, 1);
+            mat.useLighting = false;
+            // Song artwork is a flat 2D card; it must remain visible when the
+            // player rotates the viewer past 90 degrees to inspect its reverse.
+            mat.cull = pc.CULLFACE_NONE;
+            mat.twoSidedLighting = true;
+            mat.update();
+            if (entity.render) entity.render.meshInstances[0].material = mat;
+            return true;
+        });
+    }
+
+    function _loadModel(app, pivot, url, scale, onFallback, sharedToken = null, rotation = null) {
         if (!url || !pivot) { if (onFallback) onFallback(); return Promise.resolve(null); }
         // Composite previews (e.g. Saturn ball + rings) share one token. A
         // second model must not invalidate the first model's still-pending load.
@@ -77,6 +166,7 @@ const SkinViewer = (() => {
                 const model = asset.resource.instantiateRenderEntity();
                 if (!model) throw new Error(`Could not instantiate model: ${url}`);
                 model.setLocalScale(scale, scale, scale);
+                if (rotation) model.setLocalEulerAngles(rotation.x, rotation.y, rotation.z);
                 pivot.addChild(model);
             } catch (error) {
                 const wrapped = new Error(`3D preview could not be prepared: ${error?.message || error}`);
@@ -95,18 +185,19 @@ const SkinViewer = (() => {
         _clearPivot(pivot);
         const token = pivot._voidHopPreviewToken || 0;
         const tasks = [];
+        const rotation = _itemRotation(item);
 
         if (item && item.model) {
             tasks.push(_loadModel(
                 app, pivot, item.model, scale,
-                () => _addFallbackSphere(app, pivot, scale), token
+                () => _addFallbackSphere(app, pivot, scale), token, rotation
             ));
         } else {
             _addFallbackSphere(app, pivot, scale);
         }
 
         if (item && item.ringModel) {
-            tasks.push(_loadModel(app, pivot, item.ringModel, scale, () => {}, token));
+            tasks.push(_loadModel(app, pivot, item.ringModel, scale, () => {}, token, rotation));
         }
         return Promise.all(tasks);
     }
@@ -397,6 +488,7 @@ quatTarget.mul2(combined, quatDefault);
 
         function load(item) {
             if (!scene) return Promise.resolve([]);
+            item = _resolvePreviewItem(item || {});
             const prev = document.getElementById('sv-platform-switcher');
             if (prev) prev.remove();
 
@@ -421,6 +513,8 @@ quatTarget.mul2(combined, quatDefault);
                     }
                 });
                 return selectedLoad;
+            } else if (item.image || item.previewImage) {
+                return _loadImagePlane(scene, item.image || item.previewImage, _imageRotation(item));
             } else if (item.model || item.ringModel) {
                 return _loadItemModels(scene.app, scene.pivot, item, scale);
             } else {
@@ -447,35 +541,10 @@ quatTarget.mul2(combined, quatDefault);
             if (scene) { scene.destroy(); scene = null; }
         }
 
-function loadImagePlane(imageUrl) {
-    if (!scene) return Promise.reject(new Error('The preview scene is not available.'));
-    if (!imageUrl) return Promise.reject(new Error('No image URL was provided for this preview.'));
+        function loadImagePlane(imageUrl, rotation = null) {
+            return _loadImagePlane(scene, imageUrl, rotation || { x: 0, y: 90, z: 0 });
+        }
 
-    return VoidHopResourceCache.preloadImages([imageUrl]).then(results => {
-        const img = results?.[0]?.image;
-        if (!img || !img.naturalWidth) throw new Error(`Image preview could not be prepared: ${imageUrl}`);
-        clear();
-        if (!scene) throw new Error('The preview scene was closed while the image loaded.');
-        const { app, pivot } = scene;
-
-        const entity = new pc.Entity('image-plane');
-        entity.addComponent('render', { type: 'plane' });
-        pivot.addChild(entity);
-        entity.setLocalScale(1.6, 1, 1.6);
-        entity.setLocalEulerAngles(0, 90, 0);
-
-        const texture = new pc.Texture(app.graphicsDevice);
-        texture.setSource(img);
-        const mat = new pc.StandardMaterial();
-        mat.diffuseMap = texture;
-        mat.emissiveMap = texture;
-        mat.emissive = new pc.Color(1, 1, 1);
-        mat.useLighting = false;
-        mat.update();
-        if (entity.render) entity.render.meshInstances[0].material = mat;
-        return true;
-    });
-}
         function resize(width, height) {
             if (scene && typeof scene.resize === 'function') scene.resize(width, height);
         }
@@ -488,6 +557,7 @@ function loadImagePlane(imageUrl) {
     // ─────────────────────────────────────────────────────────────────────────
 
     function openFullscreen(item, opts = {}) {
+        item = _resolvePreviewItem(item || {});
         const existing = document.getElementById('sv-fullscreen-overlay');
         if (existing) existing.remove();
 
@@ -577,6 +647,15 @@ function loadImagePlane(imageUrl) {
                 } else {
                     _addFallbackSphere(scene.app, scene.pivot, scale);
                 }
+            });
+        } else if (item.image || item.previewImage) {
+            _loadImagePlane(scene, item.image || item.previewImage, _imageRotation(item)).catch(error => {
+                console.warn('[SkinViewer] Fullscreen image preview failed:', error);
+                close();
+                if (window.VoidUI?.toast) VoidUI.toast('Preview could not load', {
+                    detail: 'The preview artwork could not be loaded. Please try again later.',
+                    tone: 'warning', icon: '⚠'
+                });
             });
         } else if (item.model || item.ringModel) {
             _loadItemModels(scene.app, scene.pivot, item, scale).catch(error => {

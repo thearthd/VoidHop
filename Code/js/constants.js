@@ -27,7 +27,7 @@ RARITY: {
 SPAWN_Z: -60,   // 5 tiles ahead at spacing 4.5
 DESPAWN_Z: 6,
 VISIBLE_COUNT: 8,
-POOL_SIZE: 5,
+POOL_SIZE: 18, // Covers active travel distance at base speed plus spawn/visual safety buffer.
         SPACING: 1.0,       // Z distance between tiles at SPEED.BASE
         MIN_SPACING: 0.0,
         MAX_SPACING: 1000.0,

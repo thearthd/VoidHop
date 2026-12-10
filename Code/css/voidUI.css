@@ -1237,6 +1237,9 @@ body.vh-run-paused:not(.vh-run-paused--hidden) #vh-toast-host {
 .auth-error { min-height: 18px; margin: 8px 0; color: var(--vh-danger); font-size: 0.62rem; }
 .auth-guest-note { margin: 10px 0 0; color: var(--vh-text-dim); font-size: 0.56rem; line-height: 1.5; text-align: center; }
 .auth-form { display: flex; flex-direction: column; gap: 10px; }
+.auth-legal-note { margin: 0; color: var(--vh-text-dim); font-size: 0.6rem; line-height: 1.55; text-align: center; }
+.auth-legal-note a { color: var(--vh-accent, #b98cff); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.auth-legal-note a:hover { color: var(--vh-text); }
 
 /* Shared utility layers (no runtime style-string injection). */
 .vh-fps-counter { position: fixed; top: 8px; left: 8px; z-index: calc(var(--vh-z-hud) + 4); font-family: var(--font-main); font-size: 0.7rem; color: var(--vh-success); text-shadow: 0 0 6px rgba(52,230,168,.55); pointer-events: none; display: none; }

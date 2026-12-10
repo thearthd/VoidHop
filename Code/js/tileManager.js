@@ -6,7 +6,8 @@
 //   tileSequencer.js → TileSequencer
 
 class TileManager {
-constructor(app, effects, audio) {
+constructor(app, effects, audio, random = Math.random) {
+    this._random = typeof random === 'function' ? random : Math.random;
     this.app     = app;
     this.effects = effects;
     this.audio   = audio;
@@ -35,7 +36,7 @@ constructor(app, effects, audio) {
     this._buildMaterials();
     this._buildPool();
 
-    this._sequencer = new TileSequencer();
+    this._sequencer = new TileSequencer(this._random);
 }
 
     // ── Powerup collection check ──────────────────────────────────────────────
@@ -92,7 +93,7 @@ constructor(app, effects, audio) {
         if (!this._powerupManager) {
             const keys = ['big_tiles', 'coin_frenzy', 'score_surge', 'hyperdrive',
                           'lunar_drift', 'rift_step', 'void_wings', 'coin_heaven'];
-            return keys[Math.floor(Math.random() * keys.length)];
+            return keys[Math.floor(this._random() * keys.length)];
         }
         return this._powerupManager._rollPowerupType();
     }
@@ -180,7 +181,7 @@ constructor(app, effects, audio) {
         }
 
         const rots = [0, 15, 30, -15, -30];
-        root.setLocalEulerAngles(0, rots[Math.floor(Math.random() * rots.length)], 0);
+        root.setLocalEulerAngles(0, rots[Math.floor(this._random() * rots.length)], 0);
 
         this._applyGlbToTile(root);
         return root;
@@ -379,10 +380,10 @@ constructor(app, effects, audio) {
         }
 
         const rots = [0, 15, 30, -15, -30];
-        t.entity.setLocalEulerAngles(0, rots[Math.floor(Math.random() * rots.length)] - 90, 0);
+        t.entity.setLocalEulerAngles(0, rots[Math.floor(this._random() * rots.length)] - 90, 0);
 
         const { min, max } = this._getYVariationRange();
-        let yPos = VOIDHOP.TILE.Y_POS + min + Math.random() * (max - min);
+        let yPos = VOIDHOP.TILE.Y_POS + min + this._random() * (max - min);
         if (options.type === 'triplecoin') yPos += 3;
 
         t.activate(lane, z, yPos, laneX, options.seqPos ?? -1);
@@ -541,13 +542,14 @@ constructor(app, effects, audio) {
             const isBonusTile = type === 'triplecoin' || type === 'powerup';
             const spawnZ      = pending.z;
 
+            const powerupId = type === 'powerup' ? this._rollBonusPowerupId() : null;
             let tile = this.spawnTile(pending.info.lane, spawnZ, {
                 type,
                 seqPos:             pending.info.seqPos,
                 hasCoin:            pending.info.hasCoin,
                 coinCount:          pending.info.coinCount,
                 isPowerup:          type === 'powerup',
-                powerupId:          type === 'powerup' ? this._rollBonusPowerupId() : null,
+                powerupId,
                 asset:              type === 'triplecoin' ? this._platformTripleCoinAsset
                                   : type === 'powerup'   ? this._platformPowerupAsset
                                   : null,
@@ -560,10 +562,11 @@ constructor(app, effects, audio) {
                     if (lane === pending.info.lane) continue;
                     tile = this.spawnTile(lane, spawnZ, {
                         type,
+                        seqPos:             pending.info.seqPos,
                         hasCoin:            pending.info.hasCoin,
                         coinCount:          pending.info.coinCount,
                         isPowerup:          type === 'powerup',
-                        powerupId:          type === 'powerup' ? this._rollBonusPowerupId() : null,
+                        powerupId,
                         asset:              type === 'triplecoin' ? this._platformTripleCoinAsset
                                           : type === 'powerup'   ? this._platformPowerupAsset
                                           : null,
@@ -643,7 +646,12 @@ constructor(app, effects, audio) {
     // ── Reset ─────────────────────────────────────────────────────────────────
 
     _resyncSpawnQueueAfterPause() {
-        this._spawnDistance = 0;
+        // No resync is required: app.update is paused together with the game,
+        // so _spawnDistance, _nextSpawnZ and _pendingSpawns remain in sync.
+        // Clamp only invalid state rather than discarding legitimate progress.
+        if (!Number.isFinite(this._spawnDistance) || this._spawnDistance < 0) this._spawnDistance = 0;
+        if (!Array.isArray(this._pendingSpawns)) this._pendingSpawns = [];
+        if (!Number.isFinite(this._nextSpawnZ)) this._nextSpawnZ = VOIDHOP.TILE.SPAWN_Z;
     }
 
     reset() {

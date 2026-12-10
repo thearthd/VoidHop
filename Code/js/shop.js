@@ -313,7 +313,8 @@ const RARITY_COLS = Object.fromEntries(Object.entries(VOIDHOP.RARITY).map(([k, v
             </div>
         `;
         card.onclick = () => {
-            this._selected = song;
+            this._selected = { ...song, type: 'menu_song' };
+            this._updatePreview(this._selected);
             const nameEl   = document.getElementById('viewer-name');
             const priceEl  = document.getElementById('viewer-price');
             const buyBtn   = document.getElementById('buy-btn');
@@ -374,6 +375,7 @@ async _buyItem(item) {
             cache: 'no-store',
         });
         const data = await res.json().catch(() => ({ ok: false, error: 'The shop returned an unreadable response.' }));
+        if (res.status === 401) window.Auth?.handleSessionExpired?.(data?.error, res.status);
         if (!res.ok || !data || data.ok !== true) {
             throw new Error(data?.error || `Purchase failed (${res.status}).`);
         }
@@ -428,7 +430,7 @@ async _buyItem(item) {
 }
 
 _openFullViewer(item) {
-    try { SkinViewer.openFullscreen(item); }
+    try { SkinViewer.openFullscreen(item?.type ? item : { ...item, type: item?.audioKey ? 'menu_song' : 'ball_skin' }); }
     catch (error) {
         console.warn('[Shop] Could not open full item preview:', error);
         if (window.VoidUI?.toast) VoidUI.toast('Preview could not open', {

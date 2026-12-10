@@ -1,6 +1,7 @@
 // CoinManager - Handles void coin spawning and collection
 class CoinManager {
-constructor(app, effects, audio, lowDetail) {
+constructor(app, effects, audio, lowDetail, random = Math.random) {
+    this._random = typeof random === 'function' ? random : Math.random;
     this.app = app;
     this.effects = effects;
     this.audio = audio;
@@ -74,27 +75,38 @@ notifyTallCoinSpawned(tileIndex) {
 }
 
 spawnFrenzyCoinOnTile(tile, count = 1) {
+    if (!tile?.entity) return;
     const tilePos = tile.entity.getPosition();
-    // Spread multiple coins across the tile width; single coin stays centred
-    const offsets = count === 1 ? [0]
-        : count === 2 ? [-0.5, 0.5]
-        : count === 3 ? [-0.7, 0, 0.7]
-        : Array.from({ length: count }, (_, i) => -0.9 + (1.8 / (count - 1)) * i);
-    for (const ox of offsets) {
+    const addCount = Math.max(0, Math.floor(Number(count) || 0));
+    if (!addCount) return;
+
+    // Stack coins across the platform instead of placing every newly-added
+    // Frenzy coin at the center (which made stacked coins overlap invisibly).
+    const existing = this.activeCoins.filter(c => c._isFrenzy && c.tile === tile && !c.collected && !c.free);
+    const total = existing.length + addCount;
+    const offsets = total === 1 ? [0]
+        : total === 2 ? [-0.5, 0.5]
+        : total === 3 ? [-0.7, 0, 0.7]
+        : Array.from({ length: total }, (_, i) => -0.9 + (1.8 / (total - 1)) * i);
+    const coinY = tilePos.y + VOIDHOP.TILE.HEIGHT / 2 + VOIDHOP.COIN.HOVER_HEIGHT;
+
+    // Re-space existing coins symmetrically as the stack grows.
+    existing.forEach((coin, index) => {
+        coin.offsetX = offsets[index];
+        coin.entity.setPosition(tilePos.x + coin.offsetX, coinY, tilePos.z);
+    });
+
+    for (let i = existing.length; i < total; i++) {
         const c = this._getFree();
         if (!c) return;
         c.free = false;
         c.collected = false;
         c.tile = tile;
-        c.offsetX = ox;
+        c.offsetX = offsets[i];
         c._isFrenzy = true;
         c._coinSource = 'frenzy';
         c.spinTime = Math.random() * Math.PI * 2;
-        c.entity.setPosition(
-            tilePos.x + ox,
-            tilePos.y + VOIDHOP.TILE.HEIGHT / 2 + VOIDHOP.COIN.HOVER_HEIGHT,
-            tilePos.z
-        );
+        c.entity.setPosition(tilePos.x + c.offsetX, coinY, tilePos.z);
         c.entity.setLocalScale(1, 1, 1);
         c.entity.enabled = true;
         this.activeCoins.push(c);
@@ -178,10 +190,10 @@ modelChild = model;
 
     _scheduleNext(fromTile) {
 const spawnDiv = (this._coinSpawnMult || 1);
-const gap = Math.max(1, Math.floor((VOIDHOP.COIN_SPAWN.MIN_GAP + Math.floor(Math.random() * (VOIDHOP.COIN_SPAWN.MAX_GAP - VOIDHOP.COIN_SPAWN.MIN_GAP + 1))) / spawnDiv));
+const gap = Math.max(1, Math.floor((VOIDHOP.COIN_SPAWN.MIN_GAP + Math.floor(this._random() * (VOIDHOP.COIN_SPAWN.MAX_GAP - VOIDHOP.COIN_SPAWN.MIN_GAP + 1))) / spawnDiv));
         this._nextCoinAt = fromTile + gap;
 
-        const clusterGap = VOIDHOP.COIN_SPAWN.CLUSTER_MIN_GAP + Math.floor(Math.random() * (VOIDHOP.COIN_SPAWN.CLUSTER_MAX_GAP - VOIDHOP.COIN_SPAWN.CLUSTER_MIN_GAP + 1));
+        const clusterGap = VOIDHOP.COIN_SPAWN.CLUSTER_MIN_GAP + Math.floor(this._random() * (VOIDHOP.COIN_SPAWN.CLUSTER_MAX_GAP - VOIDHOP.COIN_SPAWN.CLUSTER_MIN_GAP + 1));
         this._nextClusterAt = fromTile + clusterGap;
     }
 

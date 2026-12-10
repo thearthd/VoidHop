@@ -370,6 +370,21 @@ if (categoryId === 'songs') {
                 </div>
             `;
         }).join('');
+        grid.querySelectorAll('.inv-card[data-song]').forEach(card => {
+            card.onclick = () => {
+                const song = allSongs.find(entry => entry.id === card.dataset.song);
+                if (!song) return;
+                try {
+                    SkinViewer.openFullscreen({ ...song, type: 'menu_song' });
+                } catch (error) {
+                    console.warn('[Inventory] Could not open song preview:', error);
+                    window.VoidUI?.toast?.('Preview could not open', {
+                        detail: 'The song artwork could not be loaded. Please try again later.',
+                        tone: 'warning', icon: '⚠'
+                    });
+                }
+            };
+        });
         grid.querySelectorAll('.inv-equip-btn[data-song]').forEach(btn => {
             btn.onclick = async e => {
                 e.stopPropagation();
@@ -473,7 +488,7 @@ function _attachEquipHandlers(grid, saveData, onEquipCallback, onRefresh, onBefo
         card.onclick = () => {
             const item = _getCatalogue().find(i => i.id === card.dataset.item);
             if (item) {
-                try { SkinViewer.openFullscreen({ name: item.name, model: item.skinUrl, ringModel: item.ringModel }); }
+                try { SkinViewer.openFullscreen({ ...item, type: 'ball_skin', model: item.skinUrl, ringModel: item.ringModel }); }
                 catch (error) {
                     console.warn('[Inventory] Could not open ball preview:', error);
                     if (window.VoidUI?.toast) VoidUI.toast('Preview could not open', {

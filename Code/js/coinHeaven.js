@@ -103,10 +103,9 @@ const CoinHeavenMixin = {
         this._stardustSavedSpeed = this.speed;
         this.speed = 15;
 
-        if (this.tileManager) {
-            this.tileManager._spawnDistance = 0;
-            this.tileManager._pendingSpawns = [];
-        }
+        // Keep the regular deterministic tile queue running beneath the
+        // Coin Heaven transition. Clearing it here used to skip sequence
+        // entries and could force the next tile directly under the player.
 
         const ASCENT_Y       = VOIDHOP.TILE.Y_POS + 14;
         const PLATFORM_Z_AHEAD = 100;
@@ -277,23 +276,8 @@ const CoinHeavenMixin = {
         }
         this._coinHeavenCameraY = null;
 
-        // Resync tile spawner
-        if (this.tileManager && this.player) {
-            this.tileManager._spawnDistance = 0;
-            this.tileManager._pendingSpawns = [];
-            this.tileManager.speed = this.speed * this._speedMult;
-
-            const spacing = Math.max(this.speed / 2, 2);
-            let spawnZ = this.player.z;
-this.tileManager._queueIndex++;
-const info = this.tileManager._sequencer.getNextSpawnInfo(this.coinManager, this.tileManager._queueIndex);
-            this.tileManager.spawnTile(info.lane, spawnZ, {
-                seqPos: info.seqPos, hasCoin: info.hasCoin, coinCount: info.coinCount,
-            });
-            spawnZ -= spacing;
-            this.tileManager._nextSpawnZ = spawnZ;
-            this.tileManager._spawnDistance = 0;
-        }
+        // TileManager continued its normal queue during Coin Heaven. Do not
+        // clear pending spawns or inject a one-off tile on exit.
 
         // Float player back down
         if (this.player && this.player.alive) {

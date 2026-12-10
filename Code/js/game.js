@@ -1,6 +1,30 @@
 // game.js — Game orchestrator
 // Heavy logic lives in: gameScene.js, gameLoop.js, coinHeaven.js
 
+// One deterministic random stream per run. Every gameplay-affecting random
+// choice receives this function so a displayed seed can recreate the same
+// tile lanes, bonus placements, coin cadence, and power-up rolls.
+function createVoidHopRunRandom(seed) {
+    let state = (Number(seed) >>> 0) || 1;
+    return function () {
+        state = (state + 0x6d2b79f5) >>> 0;
+        let value = Math.imul(state ^ (state >>> 15), 1 | state);
+        value ^= value + Math.imul(value ^ (value >>> 7), 61 | value);
+        return ((value ^ (value >>> 14)) >>> 0) / 0x100000000;
+    };
+}
+
+function createVoidHopRunSeed() {
+    try {
+        if (window.crypto?.getRandomValues) {
+            const values = new Uint32Array(1);
+            window.crypto.getRandomValues(values);
+            return (values[0] % 2147483646) + 1;
+        }
+    } catch (error) { /* Fall back for restricted browser contexts. */ }
+    return (Math.floor(Math.random() * 2147483646) + 1);
+}
+
 class Game {
     constructor(app, audio, ui, saveData, assets, lowDetail, onRunCommit) {
         this.app       = app;
@@ -8,6 +32,8 @@ class Game {
         this.ui        = ui;
         this.saveData  = saveData;
         this.assets    = assets;
+        this._runSeed  = createVoidHopRunSeed();
+        this._random   = createVoidHopRunRandom(this._runSeed);
         this.lowDetail = lowDetail;
         this.graphics  = saveData?.graphics || {
             fog: true, platformLight: true, skybox: true, particles: true,
@@ -108,18 +134,18 @@ this._entities = new EntityPool();
         }
 
         // Coin manager
-        this.coinManager = new CoinManager(this.app, this.effects, this.audio, this.lowDetail);
+        this.coinManager = new CoinManager(this.app, this.effects, this.audio, this.lowDetail, this._random);
         this.coinManager.graphics = this.graphics;
         Object.defineProperty(this.coinManager, '_coinSpawnMult',    { get: () => this._coinSpawnMult });
         Object.defineProperty(this.coinManager, '_coinFrenzyActive', { get: () => this._coinFrenzyActive });
         Object.defineProperty(this.coinManager, '_coinFrenzyCount',  { get: () => this._coinFrenzyCount });
 
         // Tile manager
-        this.tileManager = new TileManager(this.app, this.effects, this.audio);
+        this.tileManager = new TileManager(this.app, this.effects, this.audio, this._random);
         this.tileManager.graphics = this.graphics;
 
         // Powerup manager + callbacks
-        this.powerupManager = new PowerupManager(this.app, this.effects, this.audio, this.lowDetail, this.saveData);
+        this.powerupManager = new PowerupManager(this.app, this.effects, this.audio, this.lowDetail, this.saveData, this._random);
         // PowerupManager writes collection, activation, consume, and end events
         // into this run's log/review timeline through this reference.
         this.powerupManager._game = this;
@@ -137,8 +163,8 @@ this._entities = new EntityPool();
         this.audio.playGameMusic();
 
 
-        // After this.startTime = Date.now(); (or wherever init ends)
-this._runSeed = Math.floor(Math.random() * 2147483647);
+        // The seed is created in the constructor, before any gameplay subsystem
+// consumes randomness. Keep it stable for the complete run.
 this._runLog = {
     seed:       this._runSeed,
     difficulty: this.saveData.difficulty || 'medium',
@@ -339,13 +365,20 @@ pm.onHyperdriveCoin = () => { this.coins++; this._runLog.coinsFromHyperdrive++; 
         pm.onHyperdriveRamp = (target) => { this._hyperdriveTarget = target; this._hyperdriveRampTime = 0; };
 
         pm.onCoinFrenzy = (count) => {
-            this._coinFrenzyCount  = count;
-            this._coinFrenzyActive = count > 0;
-            if (count === 0 && this.coinManager) {
+            const previousCount = Math.max(0, Math.floor(Number(this._coinFrenzyCount) || 0));
+            const nextCount = Math.max(0, Math.floor(Number(count) || 0));
+            this._coinFrenzyCount  = nextCount;
+            this._coinFrenzyActive = nextCount > 0;
+
+            if (nextCount === 0 && this.coinManager) {
                 this.coinManager.despawnFrenzyCoins();
-            } else if (count > 0 && this.coinManager && this.tileManager) {
-                for (const t of this.tileManager.activeTiles)
-                    this.coinManager.spawnFrenzyCoinOnTile(t, 1);
+            } else if (nextCount > previousCount && this.coinManager && this.tileManager) {
+                // Each newly collected Frenzy adds one more coin to every
+                // currently-live platform. An expiring stack must not spawn
+                // additional coins merely because another stack remains.
+                const addedStacks = nextCount - previousCount;
+                for (const tile of this.tileManager.activeTiles)
+                    this.coinManager.spawnFrenzyCoinOnTile(tile, addedStacks);
             }
         };
         pm.onPowerupPopup = (name, color) => {
@@ -525,7 +558,9 @@ const equippedId = this.saveData?.equipped?.ball_skin || this.saveData?.equipped
         if (reel) reel.remove();
 
         if (this.tileManager) {
-            this.tileManager._spawnDistance = 0;
+            // Pausing freezes simulation time. Preserve fractional spawn
+            // distance and queued sequence entries so resume cannot shift or
+            // bunch the deterministic tile stream.
             this.tileManager._resyncSpawnQueueAfterPause();
         }
 

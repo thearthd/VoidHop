@@ -158,7 +158,7 @@
         <section class="vh-admin-section"><h3>SERVER-VALIDATED RUN FACTS</h3>
             <p class="vh-admin-clean">These totals passed the reward service's server-side ticket, timing, rate, score, speed, skip, power-up, and coin checks. The underlying gameplay actions were still reported by the player's client; the server did not independently observe every frame.</p>
             <div class="vh-admin-metrics">
-                ${metric('SERVER SCORE', fmt(validated?.score))}${metric('SERVER DURATION', `${fmt(validated?.elapsed)} sec`)}
+                ${metric('SERVER SCORE', fmt(validated?.score))}${metric('RUN SEED', facts.submitted?.seed == null ? '—' : String(facts.submitted.seed))}${metric('SERVER DURATION', `${fmt(validated?.elapsed)} sec`)}
                 ${metric('LANDINGS', fmt(validated?.tiles_landed))}${metric('SERVER COINS', fmt(validated?.coins_collected))}
                 ${metric('POWER-UPS RECORDED', hasPowerupLog ? fmt(validated?.powerups_collected) : 'NOT RECORDED')}${metric('BOOSTS', fmt(validated?.boosts_used))}
                 ${metric('JUMPS', fmt(validated?.jumps_used))}${metric('REWARD COMMIT', run.processed?.processed_at ? time(run.processed.processed_at) : 'NOT FOUND')}
@@ -350,7 +350,7 @@
                                 <span class="vh-pill ${index === 0 ? 'vh-pill--gold' : 'vh-pill--muted'}">#${index + 1}</span>
                                 <span class="vh-row__label vh-leaderboard-name">${esc(entry.username)}</span>
                                 <strong class="vh-row__value vh-row__value--gold">${fmt(entry.score)}</strong>
-                                <span class="vh-menu-date">${esc(date)}</span>
+                                <span class="vh-menu-date">${esc(date)}<br><small>SEED ${esc(entry.seed == null ? '—' : String(entry.seed))}</small></span>
                             </div>`;
                         }).join('')}</div>`;
             content.innerHTML = `<div class="vh-leaderboard-toolbar">
@@ -444,6 +444,7 @@
             id: 'vh-lb-submit-overlay', title: canSubmit ? 'SUBMIT SCORE' : 'RUN SUMMARY',
             subtitle: 'RUN COMPLETE', icon: canSubmit ? '🏆' : '📊', size: 'md', bodyClass: 'vh-run-submit-body',
             body: `<div class="vh-row"><span class="vh-row__label">SCORE</span><strong class="vh-row__value vh-row__value--gold">${fmt(run?.score)}</strong></div>
+                <div class="vh-row"><span class="vh-row__label">RUN SEED</span><strong class="vh-row__value">${esc(run?.seed == null ? '—' : String(run.seed))}</strong></div>
                 <div class="vh-row"><span class="vh-row__label">DIFFICULTY</span><strong class="vh-row__value">${esc(difficulty.toUpperCase())}</strong></div>
                 <div class="vh-row"><span class="vh-row__label">DURATION</span><strong class="vh-row__value">${Math.round(Number(run?.elapsed) || 0)} SECONDS</strong></div>
                 <div class="vh-run-submit-reason">${esc(reason)}</div>${consent}

@@ -4,7 +4,8 @@
 // getNextSpawnInfo() to consume the next entry.
 
 class TileSequencer {
-    constructor() {
+    constructor(random = Math.random) {
+        this._random = typeof random === 'function' ? random : Math.random;
         this._pattern    = [];
         this._patternIdx = 0;
 
@@ -21,8 +22,8 @@ class TileSequencer {
 
     // ── Roll targets ──────────────────────────────────────────────────────────
 
-    _rollTripleTarget()  { return 10 + Math.floor(Math.random() * 11); } // 10–20
-    _rollPowerupTarget() { return 20 + Math.floor(Math.random() * 11); } // 20–30
+    _rollTripleTarget()  { return 10 + Math.floor(this._random() * 11); } // 10–20
+    _rollPowerupTarget() { return 20 + Math.floor(this._random() * 11); } // 20–30
 
     // ── Lane pattern ──────────────────────────────────────────────────────────
 
@@ -30,17 +31,17 @@ class TileSequencer {
         const lanes = [VOIDHOP.REGULAR_LANE_MIN, 2, VOIDHOP.REGULAR_LANE_MAX];
         let last = 2, sameCount = 0;
         for (let i = 0; i < count; i++) {
-            const roll = Math.random();
+            const roll = this._random();
             let next;
             if (sameCount < 2 && roll < 0.3) {
                 next = last;
             } else if (roll < 0.6) {
                 if      (last === VOIDHOP.REGULAR_LANE_MIN) next = 2;
                 else if (last === VOIDHOP.REGULAR_LANE_MAX) next = 2;
-                else next = Math.random() < 0.5 ? VOIDHOP.REGULAR_LANE_MIN : VOIDHOP.REGULAR_LANE_MAX;
+                else next = this._random() < 0.5 ? VOIDHOP.REGULAR_LANE_MIN : VOIDHOP.REGULAR_LANE_MAX;
             } else {
                 const choices = lanes.filter(l => l !== last);
-                next = choices[Math.floor(Math.random() * choices.length)];
+                next = choices[Math.floor(this._random() * choices.length)];
             }
             sameCount = (next === last) ? sameCount + 1 : 0;
             this._pattern.push(next);
@@ -58,8 +59,8 @@ class TileSequencer {
     }
 
     _nextBonusLane(type) {
-        if (type === 'triplecoin') return Math.random() < 0.5 ? 0 : 4;
-        if (type === 'powerup')    return Math.floor(Math.random() * VOIDHOP.LANE_COUNT);
+        if (type === 'triplecoin') return this._random() < 0.5 ? 0 : 4;
+        if (type === 'powerup')    return Math.floor(this._random() * VOIDHOP.LANE_COUNT);
         return null;
     }
 

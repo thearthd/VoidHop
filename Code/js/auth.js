@@ -28,6 +28,14 @@ const Auth = {
 
     isLoggedIn() { return !!this.getSession(); },
 
+    handleSessionExpired(message, status = 401) {
+        if (status !== 401 || !/session has expired|session expired/i.test(String(message || ''))) return false;
+        sessionStorage.removeItem(this._SESSION_KEY);
+        localStorage.removeItem(this._SESSION_KEY);
+        window.dispatchEvent(new Event('voidhopAuthChanged'));
+        return true;
+    },
+
     _headers(includeSession = true) {
         const headers = {
             'Content-Type': 'application/json',
@@ -53,6 +61,9 @@ const Auth = {
             });
             const data = await response.json().catch(() => ({ ok: false, error: 'The account service returned an invalid response.' }));
             if (!response.ok || data?.ok !== true) {
+                // A later sign-in on this account revokes the previous server token.
+                // Clear a locally cached token as soon as the server reports it invalid.
+                if (includeSession) this.handleSessionExpired(data?.error, response.status);
                 return { ok: false, status: response.status, error: data?.error || `Account request failed (${response.status}).` };
             }
             return data;

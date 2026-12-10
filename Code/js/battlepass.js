@@ -314,32 +314,18 @@ let bundle = null;
         voidhop_theme: ASSET_URLS.preview_song_first,
     };
 
-    // 1. Ball skins — load 3D model
-if (reward.type === 'ball_skin' || reward.type === 'ball_skin_badge') {
-    const skinDef = typeof SKINS !== 'undefined' ? SKINS.getBallSkin(reward.itemId) : null;
-    if (skinDef && (skinDef.model || skinDef.ringModel)) {
-        return _panelViewer.load({
-            name: skinDef.name,
-            model: skinDef.model,
-            ringModel: skinDef.ringModel || null,
-        });
+    // All item types use the same SkinViewer resolver as Inventory and Shop.
+    if (reward.type === 'ball_skin' || reward.type === 'ball_skin_badge') {
+        const skinDef = typeof SKINS !== 'undefined' ? SKINS.getBallSkin(reward.itemId) : null;
+        if (skinDef) return _panelViewer.load({ ...skinDef, type: 'ball_skin' });
     }
+    if (reward.type === 'fragments' || reward.type === 'coins') {
+        return _panelViewer.load({ name: reward.label || (reward.type === 'fragments' ? 'Fragments' : 'Coins'), type: reward.type });
     }
-
-    // 2. Fragments — show 3D model
-    if (reward.type === 'fragments') {
-        return _panelViewer.load({ name: 'Fragment', model: ASSET_URLS.fragment });
-    }
-
-// 3. Coins — show 3D coin model
-if (reward.type === 'coins') {
-    return _panelViewer.load({ name: 'Coins', model: ASSET_URLS.coin });
-}
-
-    // 4. Songs — show song image on 2D plane
     if (reward.type === 'menu_song') {
-        const imgUrl = SONG_PREVIEWS[reward.itemId] || null;
-        if (imgUrl) return _panelViewer.loadImagePlane(imgUrl);
+        const song = typeof SKINS !== 'undefined' ? SKINS.getMenuSong(reward.itemId) : null;
+        const imgUrl = song?.image || SONG_PREVIEWS[reward.itemId] || null;
+        if (imgUrl) return _panelViewer.load({ id: reward.itemId, name: reward.label || song?.name || 'Song', type: 'menu_song', image: imgUrl });
     }
 
 // 5. Tile bundles — show 3D models with platform switcher
