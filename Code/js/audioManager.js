@@ -68,6 +68,11 @@ constructor(saveData) {
     this._soundLoadPromises = new Map();
     this._lazySoundRequests = new Set();
     this._failedAudioIds = new Set();
+    this._shutdown = false;
+    this._shutdownGeneration = 0;
+    this._fetchControllers = new Set();
+    this._pendingAudioCancels = new Set();
+    this._fadeTimers = new Set();
     this._reelTimer = null;
     this._reelIndex = 0;
     this._ambience = {};       // id -> { audio, fadingOut, isStillActive, _onEnded }
@@ -190,6 +195,11 @@ cleanupMenuAnalyzer() {
 // Only the audio needed by the current screen is preloaded. Other configured
 // sounds are fetched once on first use and then kept in the shared audio pool.
 async _fetchAudioBlob(src) {
+    if (this._shutdown) {
+        const error = new Error('Audio loading was cancelled.');
+        error.name = 'AbortError';
+        throw error;
+    }
     const cached = this._audioBlobUrls.get(src);
     if (cached) return cached;
 
@@ -208,8 +218,14 @@ async _fetchAudioBlob(src) {
             // GitHub-Raw-second request. Keeping the direct fallback here too
             // protects audio if the CDN returns a 200 response with bad data.
             for (let index = 0; index < urls.length; index++) {
+                if (this._shutdown) {
+                    const error = new Error('Audio loading was cancelled.');
+                    error.name = 'AbortError';
+                    throw error;
+                }
                 const requestUrl = urls[index];
                 const controller = new AbortController();
+                this._fetchControllers.add(controller);
                 const timeout = setTimeout(() => controller.abort(), 30000);
                 try {
                     const response = await fetch(requestUrl, {
@@ -229,12 +245,18 @@ async _fetchAudioBlob(src) {
                     }
                     return objectUrl;
                 } catch (error) {
+                    if (this._shutdown || error?.name === 'AbortError') {
+                        const cancelled = new Error('Audio loading was cancelled.');
+                        cancelled.name = 'AbortError';
+                        throw cancelled;
+                    }
                     lastError = error instanceof Error ? error : new Error(String(error));
                     if (index === 0 && urls.length > 1) {
                         console.warn(`[VoidHop Audio] jsDelivr request failed; trying GitHub Raw for ${src}.`, lastError);
                     }
                 } finally {
                     clearTimeout(timeout);
+                    this._fetchControllers.delete(controller);
                 }
             }
 
@@ -248,6 +270,11 @@ async _fetchAudioBlob(src) {
 }
 
 _ensureSoundReadyWithRetry(id) {
+    if (this._shutdown) {
+        const error = new Error('Audio loading was cancelled.');
+        error.name = 'AbortError';
+        return Promise.reject(error);
+    }
     if (!window.VoidHopResourceCache?.retryLoad) return this._ensureSoundReady(id);
     return window.VoidHopResourceCache.retryLoad(
         () => this._ensureSoundReady(id),
@@ -262,6 +289,7 @@ async _prepareAudioElement(objectUrl, id) {
 
     const ready = await new Promise(resolve => {
         let settled = false;
+        let cancelPrepare = null;
         const finish = ok => {
             if (settled) return;
             settled = true;
@@ -269,11 +297,17 @@ async _prepareAudioElement(objectUrl, id) {
             audio.removeEventListener('loadeddata', onReady);
             audio.removeEventListener('canplaythrough', onReady);
             audio.removeEventListener('error', onError);
+            if (cancelPrepare) this._pendingAudioCancels.delete(cancelPrepare);
             resolve(ok);
         };
         const onReady = () => finish(true);
         const onError = () => finish(false);
         const timer = setTimeout(() => finish(audio.readyState >= 2), 10000);
+        cancelPrepare = () => {
+            try { audio.pause(); audio.removeAttribute('src'); audio.load(); } catch (_) {}
+            finish(false);
+        };
+        this._pendingAudioCancels.add(cancelPrepare);
         audio.addEventListener('loadeddata', onReady, { once: true });
         audio.addEventListener('canplaythrough', onReady, { once: true });
         audio.addEventListener('error', onError, { once: true });
@@ -290,6 +324,12 @@ async _prepareAudioElement(objectUrl, id) {
 }
 
 _ensureSoundReady(id) {
+    if (this._shutdown) {
+        const error = new Error('Audio loading was cancelled.');
+        error.name = 'AbortError';
+        return Promise.reject(error);
+    }
+    const generation = this._shutdownGeneration;
     if (this._pool[id]) return Promise.resolve(this._pool[id]);
     const existing = this._soundLoadPromises.get(id);
     if (existing) return existing;
@@ -299,12 +339,22 @@ _ensureSoundReady(id) {
 
     const promise = (async () => {
         let objectUrl = await this._fetchAudioBlob(def.src);
+        if (this._shutdown || generation !== this._shutdownGeneration) {
+            const error = new Error('Audio loading was cancelled.');
+            error.name = 'AbortError';
+            throw error;
+        }
         if (this._pool[id]) return this._pool[id];
 
         let audio;
         try {
             audio = await this._prepareAudioElement(objectUrl, id);
         } catch (primaryDecodeError) {
+            if (this._shutdown || generation !== this._shutdownGeneration) {
+                const error = new Error('Audio loading was cancelled.');
+                error.name = 'AbortError';
+                throw error;
+            }
             // A host can return HTTP 200 with a truncated or invalid audio file.
             // If that happens, bypass the service-worker/CDN response and try
             // the exact file directly from GitHub Raw before giving up.
@@ -321,6 +371,11 @@ _ensureSoundReady(id) {
             }
 
             objectUrl = await this._fetchAudioBlob(rawFallbackUrl);
+            if (this._shutdown || generation !== this._shutdownGeneration) {
+                const error = new Error('Audio loading was cancelled.');
+                error.name = 'AbortError';
+                throw error;
+            }
             this._audioBlobUrls.set(def.src, objectUrl);
             try {
                 audio = await this._prepareAudioElement(objectUrl, id);
@@ -330,11 +385,17 @@ _ensureSoundReady(id) {
             }
         }
 
+        if (this._shutdown || generation !== this._shutdownGeneration) {
+            try { audio.pause(); audio.removeAttribute('src'); audio.load(); } catch (_) {}
+            const error = new Error('Audio loading was cancelled.');
+            error.name = 'AbortError';
+            throw error;
+        }
         this._pool[id] = audio;
         this._failedAudioIds.delete(id);
         return audio;
     })().catch(error => {
-        this._failedAudioIds.add(id);
+        if (error?.name !== 'AbortError' && generation === this._shutdownGeneration) this._failedAudioIds.add(id);
         throw error;
     }).finally(() => this._soundLoadPromises.delete(id));
 
@@ -460,6 +521,7 @@ refreshAllVolumes() {
 
 // --- core one-shot / loop playback -------------------------------------------
 _play(id, loop = false) {
+    if (this._shutdown) return null;
     // Visibility pause must also block sounds whose lazy-load promise resolves
     // after the user has switched away from this tab/application.
     if (typeof document !== 'undefined' && (document.hidden || this._backgrounded)) return null;
@@ -480,8 +542,11 @@ _play(id, loop = false) {
             // preload groups normally prepare important sounds before play.
             if (!this._failedAudioIds.has(id) && !this._lazySoundRequests.has(id)) {
                 this._lazySoundRequests.add(id);
+                const generation = this._shutdownGeneration;
                 this._ensureSoundReadyWithRetry(id)
-                    .then(() => this._play(id, loop))
+                    .then(() => {
+                        if (!this._shutdown && generation === this._shutdownGeneration) this._play(id, loop);
+                    })
                     .catch(() => {})
                     .finally(() => this._lazySoundRequests.delete(id));
             }
@@ -661,6 +726,7 @@ playReelTick(step = 0) {
 // and stopPowerupReel() the instant the result is determined (plays the
 // "reel end" stinger by default). The HUD drives ticks through playReelTick().
 startPowerupReel(intervalMs = 120) {
+    if (this._shutdown) return;
     this.stopPowerupReel(false);
     this._reelIndex = 0;
     const ids = ['reel_1', 'reel_2', 'reel_3', 'reel_4'];
@@ -772,9 +838,11 @@ stopAmbience(id, fadeMs = 800) {
         audio.volume = Math.max(0, startVol * (1 - i / steps));
         if (i >= steps) {
             clearInterval(fade);
+            this._fadeTimers.delete(fade);
             this._cleanupAmbience(id);
         }
     }, stepTime);
+    this._fadeTimers.add(fade);
 }
 
 _cleanupAmbience(id) {
@@ -789,9 +857,33 @@ _cleanupAmbience(id) {
     delete this._ambience[id];
 }
 
-cleanupAll() {
-    this.stopMusic();
+shutdown() {
+    if (this._shutdown) return;
+    this._shutdown = true;
+    this._shutdownGeneration++;
+    this._fetchControllers.forEach(controller => { try { controller.abort(); } catch (_) {} });
+    this._fetchControllers.clear();
+    this._pendingAudioCancels.forEach(cancel => { try { cancel(); } catch (_) {} });
+    this._pendingAudioCancels.clear();
+    this._fadeTimers.forEach(timer => clearInterval(timer));
+    this._fadeTimers.clear();
     this.stopPowerupReel(false);
+    this.stopMusic();
     Object.keys(this._ambience).forEach(id => this._cleanupAmbience(id));
+    this._oneshots.forEach(audio => { try { audio.pause(); audio.currentTime = 0; } catch (_) {} });
+    this._oneshots.clear();
+    this._visibilityPausedAudio.clear();
+    this._pausedLoops.clear();
+    this.cleanupMenuAnalyzer();
+    try { this._audioCtx?.suspend?.().catch?.(() => {}); } catch (_) {}
+}
+
+resumeFromShutdown() {
+    this._shutdown = false;
+    this._backgrounded = !!document.hidden;
+}
+
+cleanupAll() {
+    this.shutdown();
 }
 }

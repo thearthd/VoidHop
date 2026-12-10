@@ -7,6 +7,7 @@ window.LoadingScreen = (() => {
     let sectionRunId = 0;
 
     function show() {
+        if (window.__VOIDHOP_SESSION_TERMINATING__) return;
         let el = document.getElementById('loading-screen');
         if (!el) {
             el = document.createElement('div');
@@ -63,6 +64,7 @@ window.LoadingScreen = (() => {
     }
 
     function showFailure(error, onRetry) {
+        if (window.__VOIDHOP_SESSION_TERMINATING__) return;
         show();
         if (window.__voidhopLoadingTipTimer) {
             clearInterval(window.__voidhopLoadingTipTimer);
@@ -154,6 +156,7 @@ window.LoadingScreen = (() => {
     }
 
     function showSection(title = 'LOADING', subtitle = 'PREPARING ASSETS') {
+        if (window.__VOIDHOP_SESSION_TERMINATING__) throw makeLoadingAbortError();
         if (!sectionOverlay) {
             sectionOverlay = document.createElement('div');
             sectionOverlay.id = 'vh-section-loading';
@@ -206,7 +209,25 @@ window.LoadingScreen = (() => {
         sectionReport = null;
     }
 
+    function makeLoadingAbortError() {
+        const error = new Error('Loading was cancelled because the account session ended.');
+        error.name = 'AbortError';
+        return error;
+    }
+    function cancelAll() {
+        sectionRunId++;
+        sectionReport = null;
+        if (window.__voidhopLoadingTipTimer) {
+            clearInterval(window.__voidhopLoadingTipTimer);
+            window.__voidhopLoadingTipTimer = null;
+        }
+        sectionOverlay?.remove();
+        sectionOverlay = null;
+        document.getElementById('vh-section-loading')?.remove();
+        document.getElementById('loading-screen')?.remove();
+    }
     async function runSection(title, subtitle, task) {
+        if (window.__VOIDHOP_SESSION_TERMINATING__) throw makeLoadingAbortError();
         if (typeof task !== 'function') throw new TypeError('LoadingScreen.runSection requires a task callback.');
         const runId = ++sectionRunId;
         const startedAt = performance.now();
@@ -215,15 +236,17 @@ window.LoadingScreen = (() => {
             // Let the overlay paint before starting a batch of network requests.
             await new Promise(resolve => requestAnimationFrame(() => resolve()));
             const result = await task((progress, statusText) => {
-                if (runId === sectionRunId) report(progress, statusText);
+                if (runId === sectionRunId && !window.__VOIDHOP_SESSION_TERMINATING__) report(progress, statusText);
             });
-            if (runId === sectionRunId) report(1, 'READY');
+            if (runId !== sectionRunId || window.__VOIDHOP_SESSION_TERMINATING__) throw makeLoadingAbortError();
+            report(1, 'READY');
             const remaining = Math.max(0, 180 - (performance.now() - startedAt));
             if (remaining) await new Promise(resolve => setTimeout(resolve, remaining));
-            if (runId === sectionRunId) hideSection();
+            if (runId !== sectionRunId || window.__VOIDHOP_SESSION_TERMINATING__) throw makeLoadingAbortError();
+            hideSection();
             return result;
         } catch (error) {
-            if (runId === sectionRunId) {
+            if (runId === sectionRunId && !window.__VOIDHOP_SESSION_TERMINATING__) {
                 report(1, 'LOAD FAILED');
                 await new Promise(resolve => setTimeout(resolve, 250));
                 hideSection();
@@ -232,5 +255,5 @@ window.LoadingScreen = (() => {
         }
     }
 
-    return { show, hide, showFailure, showSection, hideSection, runSection };
+    return { show, hide, showFailure, showSection, hideSection, runSection, cancelAll };
 })();

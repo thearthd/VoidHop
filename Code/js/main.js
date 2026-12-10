@@ -128,7 +128,11 @@ window._voidhopApp = {
     let versionDeadlineMs = 0;
     let versionPolicyTimer = null;
 
+    function isSessionTerminating() {
+        return window.__VOIDHOP_SESSION_TERMINATING__ === true;
+    }
     function renderClientVersionNotice() {
+        if (isSessionTerminating()) { versionNotice.style.display = 'none'; return; }
         if (!versionPolicyState || Number(versionPolicyState.requiredBuild) <= Number(VOIDHOP.BUILD_VERSION)) {
             versionNotice.style.display = 'none';
             window.__VOIDHOP_VERSION_BLOCKED__ = false;
@@ -158,20 +162,29 @@ window._voidhopApp = {
     }
 
     async function refreshClientVersionPolicy() {
-        if (!window.VoidHopDB?.getClientVersionPolicy) return;
+        if (isSessionTerminating() || !window.VoidHopDB?.getClientVersionPolicy) return;
         const result = await VoidHopDB.getClientVersionPolicy();
-        if (!result?.ok) return; // preserve the last verified server deadline while offline
+        if (isSessionTerminating() || !result?.ok) return; // preserve the last verified server deadline while offline
         versionPolicyState = result;
         versionDeadlineMs = Date.now() + Math.max(0, Number(result.secondsRemaining) || 0) * 1000;
         renderClientVersionNotice();
     }
-    refreshClientVersionPolicy();
-    versionPolicyTimer = setInterval(() => {
-        renderClientVersionNotice();
+    function startVersionPolicyPolling() {
+        if (isSessionTerminating()) return;
+        if (!versionPolicyTimer) versionPolicyTimer = setInterval(() => {
+            if (isSessionTerminating()) return;
+            renderClientVersionNotice();
+            refreshClientVersionPolicy();
+        }, 30000);
         refreshClientVersionPolicy();
-    }, 30000);
+    }
+    function stopVersionPolicyPolling() {
+        if (versionPolicyTimer) clearInterval(versionPolicyTimer);
+        versionPolicyTimer = null;
+    }
+    startVersionPolicyPolling();
     document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') refreshClientVersionPolicy();
+        if (!isSessionTerminating() && document.visibilityState === 'visible') refreshClientVersionPolicy();
     });
     window.addEventListener('voidhopClientUpdateRequired', (event) => {
         const detail = event.detail || {};
@@ -188,6 +201,8 @@ window._voidhopApp = {
     // the selected bundle, updates the shared asset table, and immediately
     // refreshes already-spawned game tiles without restarting the run.
     window._voidhopApp.applyTileBundle = async (bundleId) => {
+        if (isSessionTerminating()) return false;
+        const epoch = Number(window.__VOIDHOP_SCREEN_EPOCH__ || 0);
         const bundle = (typeof SKINS !== 'undefined') && SKINS.getTileBundle(bundleId);
         if (!bundle) return false;
         const serial = ++_bundleApplySerial;
@@ -199,7 +214,7 @@ window._voidhopApp = {
                     const updatedAssets = await loader.loadBundle(bundle, BUNDLE_SLOT_MAP, null, progress =>
                         report(progress, 'LOADING PLATFORM MODELS')
                     );
-                    if (serial !== _bundleApplySerial) return false;
+                    if (isSessionTerminating() || epoch !== Number(window.__VOIDHOP_SCREEN_EPOCH__ || 0) || serial !== _bundleApplySerial) return false;
                     Object.assign(assets, updatedAssets || {});
                     if (currentGame && currentGame.tileManager) {
                         currentGame.assets = assets;
@@ -264,13 +279,15 @@ const battlePassPreviewImageUrls = [
 
 let _openingCatalogSection = false;
 function openCatalogSection(title, subtitle, imageUrls, openPanel) {
-    if (_openingCatalogSection) return;
+    if (isSessionTerminating() || _openingCatalogSection) return;
+    const epoch = Number(window.__VOIDHOP_SCREEN_EPOCH__ || 0);
     _openingCatalogSection = true;
     LoadingScreen.runSection(title, subtitle, report =>
         VoidHopResourceCache.preloadImages(imageUrls, progress => report(progress, 'LOADING ITEM ARTWORK'))
     ).then(() => {
-        if (typeof openPanel === 'function') openPanel();
+        if (!isSessionTerminating() && epoch === Number(window.__VOIDHOP_SCREEN_EPOCH__ || 0) && typeof openPanel === 'function') openPanel();
     }).catch(error => {
+        if (isSessionTerminating() || epoch !== Number(window.__VOIDHOP_SCREEN_EPOCH__ || 0) || error?.name === 'AbortError') return;
         console.warn(`[VoidHop] Could not prepare ${title.toLowerCase()}; screen was not opened:`, error);
         if (window.VoidUI?.toast) VoidUI.toast('Could not load this screen', {
             detail: 'Required files failed after several attempts. Check your connection and try again later.',
@@ -356,6 +373,7 @@ let _audioPreloadDone = false;
 let _initialLoadFinished = false;
 
 function updateInitialLoadUI() {
+    if (isSessionTerminating()) return;
     const progress = Math.min(1,
         _modelPreloadProgress * 0.58 +
         _imagePreloadProgress * 0.24 +
@@ -377,7 +395,7 @@ function updateInitialLoadUI() {
 }
 
 function finishInitialLoadWhenReady() {
-    if (_initialLoadFinished || !_modelPreloadDone || !_imagePreloadDone || !_audioPreloadDone) return;
+    if (isSessionTerminating() || _initialLoadFinished || !_modelPreloadDone || !_imagePreloadDone || !_audioPreloadDone) return;
     _initialLoadFinished = true;
     _modelPreloadProgress = 1;
     _imagePreloadProgress = 1;
@@ -387,7 +405,8 @@ function finishInitialLoadWhenReady() {
 }
 
 async function runInitialAssetPreload() {
-    if (_initialPreloadInFlight || _initialLoadFinished) return;
+    if (isSessionTerminating() || _initialPreloadInFlight || _initialLoadFinished) return;
+    const epoch = Number(window.__VOIDHOP_SCREEN_EPOCH__ || 0);
     _initialPreloadInFlight = true;
     _modelPreloadDone = false;
     _imagePreloadDone = false;
@@ -429,6 +448,7 @@ async function runInitialAssetPreload() {
 
     try {
         const results = await Promise.allSettled([modelTask, imageTask, audioTask]);
+        if (isSessionTerminating() || epoch !== Number(window.__VOIDHOP_SCREEN_EPOCH__ || 0)) return;
         const failures = results.filter(result => result.status === 'rejected').map(result => result.reason);
         if (failures.length) {
             const error = new Error(
@@ -439,8 +459,10 @@ async function runInitialAssetPreload() {
         }
         finishInitialLoadWhenReady();
     } catch (error) {
-        console.error('[VoidHop] Required startup assets failed; the menu is being blocked:', error);
-        LoadingScreen.showFailure(error, runInitialAssetPreload);
+        if (!isSessionTerminating() && epoch === Number(window.__VOIDHOP_SCREEN_EPOCH__ || 0) && error?.name !== 'AbortError') {
+            console.error('[VoidHop] Required startup assets failed; the menu is being blocked:', error);
+            LoadingScreen.showFailure(error, runInitialAssetPreload);
+        }
     } finally {
         _initialPreloadInFlight = false;
     }
@@ -450,6 +472,7 @@ let _initialPreloadInFlight = false;
 runInitialAssetPreload();
 
 function _fadeToBlack(onBlack) {
+    if (isSessionTerminating()) return;
     let overlay = document.getElementById('screen-fade-overlay');
     if (!overlay) {
         overlay = document.createElement('div');
@@ -460,6 +483,7 @@ function _fadeToBlack(onBlack) {
     overlay.style.pointerEvents = 'auto';
     requestAnimationFrame(() => { overlay.style.opacity = '1'; });
     setTimeout(() => {
+        if (isSessionTerminating()) { overlay.remove(); return; }
         onBlack();
         _fadeFromBlack();
     }, 250);
@@ -477,7 +501,9 @@ function _fadeFromBlack() {
 
 
 function showDifficultyPicker() {
+    if (isSessionTerminating()) return;
     DifficultyPicker.show(saveData, audio, () => {
+        if (isSessionTerminating()) return;
         if (currentMenu && currentMenu._el) currentMenu._el.classList.add('fade-out');
         _fadeToBlack(() => startGame());
     });
@@ -485,7 +511,9 @@ function showDifficultyPicker() {
 
 function showLoading() { LoadingScreen.show(); }
 function hideLoading() {
+    if (isSessionTerminating()) return;
     LoadingScreen.hide(async () => {
+        if (isSessionTerminating()) return;
         audio._unlocked = true;
         // Only menu audio is part of the boot preload. Other sounds are loaded
         // by the game section or lazily on first use.
@@ -494,6 +522,7 @@ function hideLoading() {
             // Already logged in — pull latest save from DB and skip the screen
             try {
                 const dbSave = await VoidHopDB.pullSave();
+                if (isSessionTerminating()) return;
                 if (dbSave && Object.keys(dbSave).length) {
                     SaveData.updateFromRemote(saveData, dbSave);
                     await audio.prepareMenuMusic?.(saveData);
@@ -517,6 +546,15 @@ function hideLoading() {
 // page or rebuilding PlayCanvas assets.
 function showAuthScreen(sessionNotice = '') {
     AuthScreen.show(saveData, async (mergedSaveData) => {
+        if (isSessionTerminating()) {
+            window.__VOIDHOP_SESSION_TERMINATING__ = false;
+            window.__VOIDHOP_REAUTH_REQUIRED__ = false;
+            window.__VOIDHOP_SESSION_NOTICE__ = '';
+            window.__VOIDHOP_SCREEN_EPOCH__ = Number(window.__VOIDHOP_SCREEN_EPOCH__ || 0) + 1;
+            audio.resumeFromShutdown?.();
+            app.start();
+            startVersionPolicyPolling();
+        }
         SaveData.updateFromRemote(saveData, mergedSaveData);
         AchievementSystem?.processProfile?.(saveData);
         void syncPendingRunRewards();
@@ -525,17 +563,60 @@ function showAuthScreen(sessionNotice = '') {
 }
 window._voidhopApp.showAuthScreen = showAuthScreen;
 
-// If another browser signs into this account, discard the old signed-in scene
-// and show a prominent explanation instead of silently returning to sign-in.
-window.addEventListener('voidhopSessionExpired', (event) => {
+// A replaced session is a hard app shutdown, not just a return to the menu.
+function shutdownForExpiredSession(event) {
+    if (isSessionTerminating()) return;
+    window.__VOIDHOP_SESSION_TERMINATING__ = true;
+    window.__VOIDHOP_SCREEN_EPOCH__ = Number(window.__VOIDHOP_SCREEN_EPOCH__ || 0) + 1;
     window.__VOIDHOP_REAUTH_REQUIRED__ = true;
-    window.__VOIDHOP_SESSION_NOTICE__ = event.detail?.message || 'Your account was signed in from another browser or device. If this was not you, change your password.';
-    audio.stopMusic();
-    showMenu();
-});
+    window.__VOIDHOP_SESSION_NOTICE__ = event?.detail?.message ||
+        'Your account was signed in from another browser or device. If this was not you, change your password.';
+
+    stopVersionPolicyPolling();
+    _openingCatalogSection = false;
+    _bundleApplySerial++;
+
+    // Stop rendering/simulation first; then close screen-owned systems.
+    try { app.stop(); } catch (error) {}
+    try { LoadingScreen.cancelAll?.(); } catch (error) {}
+    try { window.NotificationsUI?.stopMenuPolling?.(); } catch (error) {}
+    try { PauseMenu?.hide?.(); } catch (error) {}
+    try { Shop.closeAll(); } catch (error) {}
+    try { SkinViewer.closeFullscreen(); } catch (error) {}
+
+    try { currentGame?.cleanup?.(); } catch (error) { console.warn('[VoidHop] Game shutdown cleanup failed:', error); }
+    currentGame = null;
+    try { currentMenu?.cleanup?.(); } catch (error) { console.warn('[VoidHop] Menu shutdown cleanup failed:', error); }
+    currentMenu = null;
+
+    try { VoidHopResourceCache?.cancelPendingLoads?.(app); } catch (error) {}
+    try { audio.shutdown?.(); } catch (error) { console.warn('[VoidHop] Audio shutdown failed:', error); }
+    try { VoidUI?.closeAllPanels?.(); } catch (error) {}
+    try { VoidUI?.dismissAllToasts?.(); } catch (error) {}
+    try { cleanupScene(); } catch (error) {}
+
+    window._voidhopApp.context = 'auth';
+    window._voidhopApp.currentGame = null;
+    window._voidhopApp.startGame = null;
+    window._voidhopApp.showMenu = null;
+    window._voidhopApp.reloadScene = null;
+
+    document.body.classList.remove('vh-run-paused', 'vh-run-paused--hidden');
+    document.body.style.animationPlayState = '';
+    document.querySelectorAll(
+        '#loading-screen, #vh-section-loading, #screen-fade-overlay, #sv-fullscreen-overlay, ' +
+        '#shop-overlay, #vh-toast-host, #pu-reel-overlay, .score-popup, .screen-flash-overlay'
+    ).forEach(element => element.remove());
+    versionNotice.style.display = 'none';
+
+    const notice = window.__VOIDHOP_SESSION_NOTICE__;
+    window.__VOIDHOP_SESSION_NOTICE__ = '';
+    showAuthScreen(notice);
+}
+window.addEventListener('voidhopSessionExpired', shutdownForExpiredSession);
 
 function showMenu() {
-
+    if (isSessionTerminating()) return;
 
     // Cleanup previous scene
     if (currentGame) {
@@ -641,8 +722,10 @@ window._voidhopApp.currentGame = null;
 
 let _startGamePromise = null;
 async function startGame() {
+    if (isSessionTerminating()) return { ok: false, cancelled: true };
     if (_startGamePromise) return _startGamePromise;
     if (!versionPolicyState && navigator.onLine !== false) await refreshClientVersionPolicy();
+    if (isSessionTerminating()) return { ok: false, cancelled: true };
     renderClientVersionNotice();
     if (window.__VOIDHOP_VERSION_BLOCKED__) {
         if (window.VoidUI?.toast) VoidUI.toast('Update required', {
@@ -705,6 +788,7 @@ async function startGame() {
                 }
             );
         } catch (error) {
+            if (isSessionTerminating() || error?.name === 'AbortError') return { ok: false, cancelled: true };
             console.error('[VoidHop] Could not prepare the game section:', error);
             if (window.VoidUI?.toast) VoidUI.toast('Could not load the game assets', {
                 detail: 'Required game files could not be loaded after several attempts. The run was not started. Check your connection and try again later.',
@@ -713,6 +797,8 @@ async function startGame() {
             showMenu();
             return;
         }
+
+        if (isSessionTerminating()) return { ok: false, cancelled: true };
 
         // A run must never start while a shop/model-preview renderer is alive.
         try { Shop.closeAll(); } catch (e) { console.warn('[VoidHop] Could not close shop preview:', e); }
@@ -767,6 +853,7 @@ async function startGame() {
                 if (refreshCurrentGameGraphics()) ui.buildHUD(saveData);
             };
         } catch (error) {
+            if (isSessionTerminating()) return { ok: false, cancelled: true };
             console.error('[VoidHop] Game initialization failed:', error);
             try { currentGame?.cleanup(); } catch (e) {}
             currentGame = null;

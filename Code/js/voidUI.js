@@ -108,6 +108,7 @@ window.VoidUI = (() => {
     // header, tabs, footer, close behavior, focus handling and accessibility
     // stay centralized here.
     function openMenuPanel(options = {}) {
+        if (window.__VOIDHOP_SESSION_TERMINATING__ && options.id !== 'auth-screen') return null;
         const {
             id,
             title = '',
@@ -254,6 +255,17 @@ window.VoidUI = (() => {
         };
     }
 
+    function closeAllPanels() {
+        const overlays = [...document.querySelectorAll('.vh-overlay,[role="dialog"][aria-modal="true"]')].reverse();
+        overlays.forEach(overlay => {
+            try {
+                if (typeof overlay.__vhClose === 'function') overlay.__vhClose();
+                else overlay.remove();
+            } catch (error) { overlay.remove(); }
+        });
+        document.querySelectorAll('.vh-overlay,[role="dialog"][aria-modal="true"]').forEach(el => el.remove());
+    }
+
     // ── Reusable markup ────────────────────────────────────────────────────────
 
     function tabs(items, activeKey = '') {
@@ -364,6 +376,7 @@ window.VoidUI = (() => {
     // ── Notifications ──────────────────────────────────────────────────────────
 
     let toastHost = null;
+    const toastTimers = new Set();
     function ensureToastHost() {
         if (toastHost && document.contains(toastHost)) return toastHost;
         toastHost = document.createElement('div');
@@ -376,6 +389,7 @@ window.VoidUI = (() => {
     }
 
     function toast(title, options = {}) {
+        if (window.__VOIDHOP_SESSION_TERMINATING__) return null;
         const { detail = '', icon = '✦', tone = 'purple', duration = 3800 } = options;
         const host = ensureToastHost();
         const node = fromHTML(`<div class="vh-toast vh-toast--${tone}">
@@ -387,11 +401,25 @@ window.VoidUI = (() => {
         </div>`);
         host.appendChild(node);
         requestAnimationFrame(() => node.classList.add('is-visible'));
-        setTimeout(() => {
+        let removeTimer = null;
+        const hideTimer = setTimeout(() => {
+            toastTimers.delete(hideTimer);
+            if (window.__VOIDHOP_SESSION_TERMINATING__) return;
             node.classList.remove('is-visible');
-            setTimeout(() => node.remove(), 260);
+            removeTimer = setTimeout(() => {
+                toastTimers.delete(removeTimer);
+                node.remove();
+            }, 260);
+            toastTimers.add(removeTimer);
         }, duration);
+        toastTimers.add(hideTimer);
         return node;
+    }
+    function dismissAllToasts() {
+        toastTimers.forEach(timer => clearTimeout(timer));
+        toastTimers.clear();
+        toastHost?.remove();
+        toastHost = null;
     }
 
     // Makes existing clickable card-like divs keyboard reachable. The caller
@@ -414,7 +442,8 @@ window.VoidUI = (() => {
     return {
         esc, fromHTML, focusables, isTopOverlay,
         button, iconButton, menuButton, stat, setLoading,
-        closeExistingPanel, openMenuPanel,
+        closeExistingPanel, openMenuPanel, closeAllPanels,
+        dismissAllToasts,
         tabs, bindTabs, field, searchInput, selectInput,
         card, bindCards, enhanceClickables,
         empty, progress, pill, row,

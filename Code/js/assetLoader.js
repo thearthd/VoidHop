@@ -158,23 +158,40 @@ const ASSET_URLS = {
 window.VoidHopResourceCache = (() => {
     const appAssetCaches = new WeakMap();
     const imagePromises = new Map();
+    const imageLoads = new Map();
     let assetSerial = 0;
-
     const RETRY_DELAYS_MS = [650, 1300, 2600];
     const MAX_ATTEMPTS = RETRY_DELAYS_MS.length + 1;
 
-    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    function makeAbortError(message = 'VoidHop loading was cancelled.') {
+        const error = new Error(message);
+        error.name = 'AbortError';
+        return error;
+    }
+    const wait = (ms, signal = null) => new Promise((resolve, reject) => {
+        if (signal?.aborted) { reject(makeAbortError()); return; }
+        const timer = setTimeout(done, ms);
+        function done() { signal?.removeEventListener('abort', abort); resolve(); }
+        function abort() {
+            clearTimeout(timer);
+            signal?.removeEventListener('abort', abort);
+            reject(makeAbortError());
+        }
+        signal?.addEventListener('abort', abort, { once: true });
+    });
 
-    async function retryLoad(loadAttempt, label = 'asset') {
+    async function retryLoad(loadAttempt, label = 'asset', signal = null) {
         let lastError = null;
         for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+            if (signal?.aborted) throw makeAbortError();
             try {
                 return await loadAttempt(attempt);
             } catch (error) {
+                if (signal?.aborted || error?.name === 'AbortError') throw makeAbortError();
                 lastError = error instanceof Error ? error : new Error(String(error || 'Unknown load error'));
                 if (attempt >= MAX_ATTEMPTS) break;
                 console.warn(`[VoidHop Assets] ${label} failed (attempt ${attempt}/${MAX_ATTEMPTS}); retrying.`, lastError);
-                await wait(RETRY_DELAYS_MS[attempt - 1]);
+                await wait(RETRY_DELAYS_MS[attempt - 1], signal);
             }
         }
 
@@ -189,16 +206,18 @@ window.VoidHopResourceCache = (() => {
     // through GitHub Raw. With the service worker active, its virtual asset URL
     // already tries both hosts; this second stage also protects against a CDN
     // response that was HTTP 200 but contained an unusable model/image.
-    async function retryLoadWithHostFallback(loadAttempt, url, label = 'asset') {
+    async function retryLoadWithHostFallback(loadAttempt, url, label = 'asset', signal = null) {
         const rawFallbackUrl = getRawAssetFallbackUrl(url);
         try {
-            return await retryLoad(() => loadAttempt(url), `${label} (jsDelivr first)`);
+            return await retryLoad(() => loadAttempt(url), `${label} (jsDelivr first)`, signal);
         } catch (primaryError) {
+            if (signal?.aborted || primaryError?.name === 'AbortError') throw makeAbortError();
             if (!rawFallbackUrl || rawFallbackUrl === url) throw primaryError;
             console.warn(`[VoidHop Assets] ${label} failed on the primary host; switching to GitHub Raw.`, primaryError);
             try {
-                return await retryLoad(() => loadAttempt(rawFallbackUrl), `${label} (GitHub Raw fallback)`);
+                return await retryLoad(() => loadAttempt(rawFallbackUrl), `${label} (GitHub Raw fallback)`, signal);
             } catch (fallbackError) {
+                if (signal?.aborted || fallbackError?.name === 'AbortError') throw makeAbortError();
                 const combined = new Error(`${label} could not be loaded from jsDelivr or GitHub Raw. Please try again later.`);
                 combined.primaryError = primaryError;
                 combined.fallbackError = fallbackError;
@@ -227,14 +246,18 @@ window.VoidHopResourceCache = (() => {
         const cached = cache.get(key);
         if (cached) return cached.promise;
 
-        const entry = { asset: null, promise: null };
+        const entry = { asset: null, promise: null, controller: new AbortController(), pending: true, cancel: null };
+        entry.cancel = () => entry.controller.abort();
         const loadAttempt = requestUrl => new Promise((resolve, reject) => {
+            const signal = entry.controller.signal;
+            if (signal.aborted) { reject(makeAbortError()); return; }
             const asset = new pc.Asset(`vh_cached_${type}_${++assetSerial}`, type, { url: requestUrl });
             entry.asset = asset;
             app.assets.add(asset);
 
             let settled = false;
             let timeout = null;
+            let abortHandler = null;
             const cleanupFailedAsset = () => {
                 try { app.assets.remove(asset); } catch (e) {}
                 try { asset.unload(); } catch (e) {}
@@ -243,8 +266,15 @@ window.VoidHopResourceCache = (() => {
                 if (settled) return;
                 settled = true;
                 if (timeout) clearTimeout(timeout);
+                if (abortHandler) signal.removeEventListener('abort', abortHandler);
                 fn(value);
             };
+            abortHandler = () => {
+                cleanupFailedAsset();
+                finish(reject, makeAbortError());
+            };
+            signal.addEventListener('abort', abortHandler, { once: true });
+            if (signal.aborted) { abortHandler(); return; }
 
             const finishLoadedAsset = () => {
                 if (!asset.resource) {
@@ -302,9 +332,12 @@ window.VoidHopResourceCache = (() => {
             }
         });
 
-        entry.promise = retryLoadWithHostFallback(loadAttempt, url, `3D asset ${url}`).catch(error => {
+        entry.promise = retryLoadWithHostFallback(loadAttempt, url, `3D asset ${url}`, entry.controller.signal).catch(error => {
             if (cache.get(key) === entry) cache.delete(key);
             throw error;
+        }).finally(() => {
+            entry.pending = false;
+            entry.cancel = null;
         });
         cache.set(key, entry);
         return entry.promise;
@@ -320,40 +353,42 @@ window.VoidHopResourceCache = (() => {
             const img = new Image();
             img.decoding = 'async';
             let settled = false;
+            const record = { cancel: null };
             const timeout = setTimeout(() => {
                 img.onload = null;
                 img.onerror = null;
                 try { img.removeAttribute('src'); } catch (e) {}
                 finish(reject, new Error(`Timed out loading image: ${url}`));
             }, 25000);
-
             const finish = (fn, value) => {
                 if (settled) return;
                 settled = true;
                 clearTimeout(timeout);
+                if (imageLoads.get(url) === record) imageLoads.delete(url);
+                img.onload = null;
+                img.onerror = null;
                 fn(value);
             };
-
+            record.cancel = () => {
+                if (settled) return;
+                try { img.removeAttribute('src'); } catch (e) {}
+                finish(reject, makeAbortError());
+            };
+            imageLoads.set(url, record);
             img.onload = async () => {
                 try {
                     if (typeof img.decode === 'function') await img.decode();
-                    if (img.naturalWidth > 0 && img.naturalHeight > 0) {
-                        finish(resolve, img);
-                    } else {
-                        finish(reject, new Error(`Image decoded without usable dimensions: ${url}`));
-                    }
+                    if (img.naturalWidth > 0 && img.naturalHeight > 0) finish(resolve, img);
+                    else finish(reject, new Error(`Image decoded without usable dimensions: ${url}`));
                 } catch (error) {
                     finish(reject, new Error(`Image could not be decoded: ${url}: ${error?.message || error}`));
                 }
             };
             img.onerror = () => finish(reject, new Error(`Image request failed: ${url}`));
-
             try {
                 img.src = url;
                 if (img.complete && img.naturalWidth > 0 && img.naturalHeight > 0) finish(resolve, img);
-            } catch (error) {
-                finish(reject, error);
-            }
+            } catch (error) { finish(reject, error); }
         });
     }
 
@@ -401,7 +436,22 @@ window.VoidHopResourceCache = (() => {
         });
     }
 
-    return { loadPcAsset, getPcAsset, preloadImages, retryLoad, retryLoadWithHostFallback, maxAttempts: MAX_ATTEMPTS };
+    function cancelPendingLoads(app) {
+        const cache = app && appAssetCaches.get(app);
+        if (cache) {
+            cache.forEach(entry => {
+                if (entry?.pending) {
+                    try { entry.cancel?.(); } catch (error) {}
+                }
+            });
+            cache.clear();
+        }
+        [...imageLoads.values()].forEach(load => {
+            try { load.cancel?.(); } catch (error) {}
+        });
+        imagePromises.clear();
+    }
+    return { loadPcAsset, getPcAsset, preloadImages, retryLoad, retryLoadWithHostFallback, cancelPendingLoads, maxAttempts: MAX_ATTEMPTS };
 })();
 
 class AssetLoader {

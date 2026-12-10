@@ -95,6 +95,7 @@ this._el.querySelector('#auth-form').addEventListener('submit', async (e) => {
         if (mode === 'signup') {
             const result = await Auth.signup(username, password);
             if (!result.ok) { window._voidhopAudio?.stopMusic?.(); errorEl.textContent = result.error; return; }
+            if (window.__VOIDHOP_SESSION_TERMINATING__) window._voidhopAudio?.resumeFromShutdown?.();
 
             VoidHopDB.pruneUnverifiedPendingRuns(saveData);
             SaveData.saveNow(saveData);
@@ -104,6 +105,7 @@ this._el.querySelector('#auth-form').addEventListener('submit', async (e) => {
         } else {
             const result = await Auth.login(username, password);
             if (!result.ok) { window._voidhopAudio?.stopMusic?.(); errorEl.textContent = result.error; return; }
+            if (window.__VOIDHOP_SESSION_TERMINATING__) window._voidhopAudio?.resumeFromShutdown?.();
 
             if (result.saveData && Object.keys(result.saveData).length) {
                 SaveData.updateFromRemote(saveData, result.saveData);
