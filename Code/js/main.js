@@ -515,20 +515,21 @@ function hideLoading() {
 // Shared by first load, logout, and account deletion. Keeping this in the app
 // controller means AccountSettings can return to sign-in without reloading the
 // page or rebuilding PlayCanvas assets.
-function showAuthScreen() {
+function showAuthScreen(sessionNotice = '') {
     AuthScreen.show(saveData, async (mergedSaveData) => {
         SaveData.updateFromRemote(saveData, mergedSaveData);
         AchievementSystem?.processProfile?.(saveData);
         void syncPendingRunRewards();
         showMenu();
-    });
+    }, sessionNotice);
 }
 window._voidhopApp.showAuthScreen = showAuthScreen;
 
 // If another browser signs into this account, discard the old signed-in scene
-// and return this tab to authentication. The account remains usable as a guest.
-window.addEventListener('voidhopSessionExpired', () => {
+// and show a prominent explanation instead of silently returning to sign-in.
+window.addEventListener('voidhopSessionExpired', (event) => {
     window.__VOIDHOP_REAUTH_REQUIRED__ = true;
+    window.__VOIDHOP_SESSION_NOTICE__ = event.detail?.message || 'Your account was signed in from another browser or device. If this was not you, change your password.';
     audio.stopMusic();
     showMenu();
 });
@@ -550,7 +551,9 @@ function showMenu() {
         if (window.__VOIDHOP_REAUTH_REQUIRED__) {
             window.__VOIDHOP_REAUTH_REQUIRED__ = false;
             audio.stopMusic();
-            showAuthScreen();
+            const sessionNotice = window.__VOIDHOP_SESSION_NOTICE__ || '';
+            window.__VOIDHOP_SESSION_NOTICE__ = '';
+            showAuthScreen(sessionNotice);
             return;
         }
 
