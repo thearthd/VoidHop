@@ -2,9 +2,9 @@
 
 # VoidHop
 
-**Keep moving. Don't fall.**
+**Hop into the Void.**
 
-A browser arcade platformer about timing, momentum, and staying above the void.
+A browser-based endless runner about timing, momentum, and staying above the void.
 
 [**Play VoidHop**](https://thearthd.github.io/VoidHop/) · [GitHub repository](https://github.com/thearthd/VoidHop)
 
@@ -20,7 +20,7 @@ VoidHop is designed to be played directly in your browser. Choose a difficulty, 
 
 ## Features
 
-- **Arcade movement** — time jumps, boosts, and landings as the pace increases.
+- **Endless running** — time jumps, boosts, and landings as the pace increases.
 - **Multiple challenges** — Easy, Medium, Hard, and the Coinless Easy leaderboard challenge.
 - **Power-ups** — change movement, survival, and scoring during a run.
 - **Progression and customization** — collect rewards and unlock balls, tile bundles, and music.
@@ -41,4 +41,4 @@ VoidHop is actively evolving. Planned work includes additional cosmetics and eve
 
 ---
 
-<p align="center"><sub>VoidHop · Keep moving. Don't fall.</sub></p>
+<p align="center"><sub>VoidHop · Hop into the Void.</sub></p>
