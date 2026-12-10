@@ -23,7 +23,7 @@ const AuthScreen = {
             tabsClass: 'vh-tabs', tabClass: 'vh-tab', tabActiveClass: 'is-active',
             tabDataAttribute: 'data-auth-mode', tabsLabel: 'Account mode',
             body: `
-                ${sessionNotice ? `<div class="auth-session-notice" role="alert" aria-live="assertive"><strong>SECURITY NOTICE</strong><span>${VoidUI.esc(sessionNotice)}</span></div>` : ''}
+                ${sessionNotice ? `<div class="auth-session-notice" role="alert" aria-live="assertive" style="display:flex;flex-direction:column;gap:6px;margin:0 0 14px;padding:13px 14px;border:1px solid rgba(255,91,112,.72);border-left:4px solid #ff6478;border-radius:10px;background:rgba(105,24,43,.28);color:#ffe2e7;font:600 12px/1.45 system-ui,sans-serif;"><strong>SECURITY NOTICE</strong><span>${VoidUI.esc(sessionNotice)}</span></div>` : ''}
                 <form class="auth-form" id="auth-form" novalidate>
                     <label class="vh-sr-only" for="auth-username">Username</label>
                     <input class="vh-input auth-input" id="auth-username" maxlength="17" placeholder="USERNAME (MAX 17 CHARS)" autocomplete="username" spellcheck="false" required>
