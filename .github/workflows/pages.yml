@@ -1,9 +1,5 @@
-name: Deploy VoidHop to GitHub Pages
+name: Deploy VoidHop Website and Game
 
-# Publishes a self-contained site: the game shell from Code/ plus the same
-# Audio/, Models/ and Textures/ folders. On github.io, Code/js/assetSource.js
-# loads those same-origin files, so the deployed game does not depend on a
-# third-party CDN. Other hosts still use the pinned jsDelivr bundle.
 on:
   push:
     branches: [main]
@@ -28,11 +24,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Assemble site
+      - name: Assemble landing site and game
         run: |
-          mkdir -p _site
-          cp -R Code/. _site/
-          cp -R Audio Models Textures _site/
+          mkdir -p _site/play
+          cp index.html about.html privacy.html terms.html sw.js _site/
+          cp -R site-assets _site/site-assets
+          cp -R Code/. _site/play/
+          cp -R Audio Models Textures _site/play/
 
       - name: Configure Pages
         uses: actions/configure-pages@v5
