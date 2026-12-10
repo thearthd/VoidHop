@@ -1,7 +1,7 @@
 /* VoidHop offline cache. Each hosting origin keeps its own independent cache. */
 'use strict';
 
-const CACHE_VERSION = 'voidhop-offline-v51-github-pages-play-subpath';
+const CACHE_VERSION = 'voidhop-offline-v52-single-session-menu-theme-rename';
 const SHELL_CACHE = CACHE_VERSION + '-shell';
 const FILE_CACHE = CACHE_VERSION + '-files';
 const ASSET_CACHE = CACHE_VERSION + '-remote-assets';
