@@ -29,6 +29,8 @@ this._entities = new EntityPool();
         this._streakMaterials = [];
         this._audioEnergy = 0;
         this._cameraBaseFov = 55;
+        this._cameraBasePosition = new pc.Vec3(-1.5, 2.5, 10);
+        this._cameraPulse = 0;
     }
 
 show(assets) {
@@ -206,11 +208,14 @@ _updateSpectrum(t, specTickDt = 1/30) {
         const bass = averageBand(0, 9);
         const mids = averageBand(9, 34);
         const highs = averageBand(34, 76);
-        const targetEnergy = Math.max(0, Math.min(1, (bass * 0.38 + mids * 0.42 + highs * 0.20) * 3.8));
+        // Lift quiet passages without thresholding: bass leads the pulse,
+        // while mids/highs keep the camera reacting across the whole track.
+        const rawEnergy = bass * 0.58 + mids * 0.27 + highs * 0.15;
+        const targetEnergy = Math.max(0.12, Math.min(1, Math.pow(rawEnergy * 7.2, 0.72)));
         const energyAlpha = 1 - Math.exp(-specTickDt * (targetEnergy > this._audioEnergy ? 8.5 : 3.2));
         this._audioEnergy += (targetEnergy - this._audioEnergy) * energyAlpha;
     } else {
-        const fallbackEnergy = 0.16 + Math.abs(Math.sin(t * 1.8)) * 0.12;
+        const fallbackEnergy = 0.20 + Math.abs(Math.sin(t * 2.1)) * 0.34;
         this._audioEnergy += (fallbackEnergy - this._audioEnergy) * (1 - Math.exp(-specTickDt * 1.5));
     }
 
@@ -360,10 +365,9 @@ _spawnFlybyObject() {
         const x = -34 - Math.random() * 5;
         const y = -5.5 + Math.random() * 12;
         const z = -9 - Math.random() * 7;
-        const rx = (Math.random() - 0.5) * 14;
-        let ry = (Math.random() - 0.5) * 14;
-        const rz = (Math.random() - 0.5) * 14;
-        if (type === 'spaceship') ry += 90;
+        const rx = type === 'spaceship' ? 0 : (Math.random() - 0.5) * 14;
+        let ry = type === 'spaceship' ? -90 : (Math.random() - 0.5) * 14;
+        const rz = type === 'spaceship' ? 0 : (Math.random() - 0.5) * 14;
         entity.setLocalScale(scale, scale, scale);
         entity.setPosition(x, y, z);
         entity.setEulerAngles(rx, ry, rz);
@@ -401,7 +405,10 @@ _updateFlybyObjects(dt, energy) {
         if (object.type === 'spacestation' || object.type === 'planet') object.ry += dt * 20;
         else if (object.type === 'asteroid') {
             object.rx += dt * 25; object.ry += dt * 18; object.rz += dt * 12;
-        } else if (object.type === 'spaceship') object.rz += dt * 20 * object.spinDir;
+        } else if (object.type === 'spaceship') {
+            // Keep its nose aimed to the right; only add a subtle bank, not yaw.
+            object.rx = Math.sin(this._t * 0.9 + object.phase) * 2.5;
+        }
         object.entity.setEulerAngles(object.rx, object.ry, object.rz);
         if (object.x > 38) {
             try { object.entity.destroy(); } catch (e) {}
@@ -413,12 +420,19 @@ _updateFlybyObjects(dt, energy) {
 
 _updateSceneDynamics(dt) {
     const energy = Math.max(0, Math.min(1, this._audioEnergy || 0));
-    // The camera is fixed in place. Audio changes only the lens FOV for a
-    // direct zoom response; there is no position or rotation animation.
+    // osu-style menu pulse: ease the entire view toward/away from the scene.
+    // The camera never bobs vertically or rotates; only its depth changes.
     if (this._camera?.camera) {
-        const targetFov = this._cameraBaseFov - energy * 8.0;
-        const fovAlpha = 1 - Math.exp(-dt * 5.0);
-        this._camera.camera.fov += (targetFov - this._camera.camera.fov) * fovAlpha;
+        const pulseTarget = 0.12 + energy * 0.88;
+        const pulseAlpha = 1 - Math.exp(-dt * (pulseTarget > this._cameraPulse ? 13 : 5));
+        this._cameraPulse += (pulseTarget - this._cameraPulse) * pulseAlpha;
+        const zoom = 0.12 + this._cameraPulse * 0.92;
+        this._camera.setPosition(
+            this._cameraBasePosition.x,
+            this._cameraBasePosition.y,
+            this._cameraBasePosition.z - zoom
+        );
+        this._camera.camera.fov = this._cameraBaseFov - this._cameraPulse * 1.8;
     }
     const ballY = 1.05 + Math.sin(this._t * 1.1) * 0.22;
     if (this._ballEntity) {
@@ -436,6 +450,8 @@ _updateSceneDynamics(dt) {
 _setupScene(assets) {
     const cam = new pc.Entity('menu_cam');
     this._cameraBaseFov = 55;
+    this._cameraBasePosition = new pc.Vec3(-1.5, 2.5, 10);
+    this._cameraPulse = 0;
     cam.addComponent('camera', {
         fov: this._cameraBaseFov,
         clearColor: new pc.Color(0, 0, 0, 0),
@@ -461,25 +477,44 @@ if (postFxEnabled) {
     } catch(e) { console.warn('Bloom unavailable', e); }
 }
 
-    // ── Scene-wide settings ────────────────────────────────────────
-    // Deep space blue-black — let point lights define all color
-    this.app.scene.ambientLight  = new pc.Color(0.16, 0.13, 0.23);
+    // Balanced studio lighting: readable materials, bright cool highlights,
+    // and restrained colored rims instead of a muddy purple wash.
+    this.app.scene.ambientLight = new pc.Color(0.34, 0.37, 0.46);
     this.app.scene.skyboxIntensity = 0;
 
-    // ── Key light (warm, top-left, casts shadows) ──────────────────
-    const keyLight = new pc.Entity('key_light');
+    const keyLight = new pc.Entity('menu_key_light');
     keyLight.addComponent('light', {
-        type:         'directional',
-        color:        new pc.Color(0.72, 0.78, 1.0),
-        intensity:    0.72,
-        castShadows:  postFxEnabled,
-        shadowResolution: 1024,
-        shadowBias:   0.05,
-        normalOffsetBias: 0.05,
+        type: 'directional',
+        color: new pc.Color(0.86, 0.91, 1.0),
+        intensity: 1.35,
+        castShadows: false,
     });
-    keyLight.setEulerAngles(40, -30, 0);
+    keyLight.setEulerAngles(32, -28, 0);
     this.app.root.addChild(keyLight);
     this._entities.push(keyLight);
+
+    const fillLight = new pc.Entity('menu_fill_light');
+    fillLight.addComponent('light', {
+        type: 'directional',
+        color: new pc.Color(0.48, 0.72, 1.0),
+        intensity: 0.72,
+        castShadows: false,
+    });
+    fillLight.setEulerAngles(12, 145, 0);
+    this.app.root.addChild(fillLight);
+    this._entities.push(fillLight);
+
+    const rimLight = new pc.Entity('menu_rim_light');
+    rimLight.addComponent('light', {
+        type: 'point',
+        color: new pc.Color(0.48, 0.20, 1.0),
+        intensity: 1.4,
+        range: 15,
+        castShadows: false,
+    });
+    rimLight.setPosition(0, 3.5, -3.5);
+    this.app.root.addChild(rimLight);
+    this._entities.push(rimLight);
 
 
 
