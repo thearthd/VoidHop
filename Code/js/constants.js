@@ -1,7 +1,7 @@
 // VoidHop Constants & Configuration
 const VOIDHOP = {
     VERSION: '1.0.0',
-    BUILD_VERSION: 56, // Server-enforced client build; increment on every production rollout.
+    BUILD_VERSION: 57, // Server-enforced client build; increment on every production rollout.
 
 RARITY: {
     common:    { label: 'Common',    color: '#aaaaaa', glow: 'rgba(170,170,170,0.4)', border: 'rgba(170,170,170,0.4)' },
@@ -194,7 +194,7 @@ const VoidHopEvents = (() => {
 
 const SaveData = {
     KEY: 'voidhop_save',
-    CURRENT_VERSION: 7,
+    CURRENT_VERSION: 8,
 
     defaults() {
         return {
@@ -347,6 +347,17 @@ const SaveData = {
                     });
                 }
                 delete result.ownedSkins;
+            },
+        },
+        {
+            version: 8,
+            apply(result) {
+                // Earlier menu-camera zoom builds stored 10 / 3 as their
+                // defaults. Upgrade only those exact defaults; preserve any
+                // values the player intentionally customized.
+                const graphics = result.graphics || (result.graphics = {});
+                if (Number(graphics.menuCameraZoomSpeed) === 10) graphics.menuCameraZoomSpeed = 16;
+                if (Number(graphics.menuCameraZoomIntensity) === 3) graphics.menuCameraZoomIntensity = 5;
             },
         },
     ],
