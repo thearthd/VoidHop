@@ -1,0 +1,65 @@
+-- VoidHop server-enforced client build policy.
+-- Apply this immediately before publishing build 45. The one-hour grace
+-- period starts when this migration runs, not when a developer begins upload.
+-- Old clients receive an in-game notification as well as the server countdown
+-- endpoint; all mutation handlers enforce the same database deadline.
+
+begin;
+
+create table if not exists public.voidhop_app_version_policy (
+  policy_id integer primary key default 1 check (policy_id = 1),
+  current_build integer not null check (current_build > 0),
+  required_build integer not null check (required_build > 0),
+  enforcement_at timestamptz not null,
+  release_label text not null default 'VoidHop update',
+  updated_at timestamptz not null default now(),
+  constraint voidhop_app_version_policy_build_order check (current_build >= required_build)
+);
+
+alter table public.voidhop_app_version_policy enable row level security;
+revoke all on table public.voidhop_app_version_policy from public, anon, authenticated;
+grant all on table public.voidhop_app_version_policy to service_role;
+
+-- Do not restart an active grace window if this migration is accidentally rerun.
+insert into public.voidhop_app_version_policy (
+  policy_id, current_build, required_build, enforcement_at, release_label, updated_at
+) values (
+  1, 45, 45, now() + interval '1 hour', 'VoidHop Build 45', now()
+) on conflict (policy_id) do nothing;
+
+-- Existing v44 clients do not contain the live countdown UI. Send them a
+-- one-time inbox notice using the already-shipped notifications system so they
+-- can still see the deadline before the older build is blocked.
+alter table public.player_notifications
+  drop constraint if exists player_notifications_notification_type_check;
+alter table public.player_notifications
+  add constraint player_notifications_notification_type_check
+  check (notification_type in ('leaderboard_approved', 'leaderboard_rejected', 'client_update'));
+
+insert into public.player_notifications (
+  username, event_key, notification_type, title, message, details
+)
+select
+  p.username,
+  'client-update-build-45:' || p.username,
+  'client_update',
+  'VoidHop update available',
+  'Build 45 is ready. Please reload VoidHop before the update deadline. Cloud saves, run submissions, purchases, and rewards will pause for older versions after the grace period.',
+  jsonb_build_object(
+    'requiredBuild', v.required_build,
+    'currentBuild', v.current_build,
+    'enforcementAt', v.enforcement_at,
+    'releaseLabel', v.release_label
+  )
+from public.player_data p
+cross join public.voidhop_app_version_policy v
+where v.policy_id = 1
+on conflict (event_key) do nothing;
+
+commit;
+
+-- FUTURE RELEASES:
+-- In the reviewed release migration, update the singleton row to the new build
+-- and set enforcement_at = now() + interval '1 hour'. Also issue a new unique
+-- client-update-build-<N>:<username> notification to every existing player.
+-- Do not rerun this initial migration to restart a grace period.
