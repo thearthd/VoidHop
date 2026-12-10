@@ -408,15 +408,15 @@ show() {
                     <p class="opts-hint">Controls the music-reactive zoom in the main menu. These settings do not change gameplay camera movement.</p>
                     <div class="opts-row">
                         <label class="opts-label">Zoom Speed</label>
-                        <input type="range" id="menu-camera-zoom-speed-slider" min="1" max="30" step="0.5" value="${this._pending.graphics.menuCameraZoomSpeed ?? 10}">
-                        <span class="opts-value" id="menu-camera-zoom-speed-val">${(this._pending.graphics.menuCameraZoomSpeed ?? 10).toFixed(1)}</span>
-                        <span class="opts-hint">How quickly the camera follows each music pulse. Default: 10</span>
+                        <input type="range" id="menu-camera-zoom-speed-slider" min="1" max="30" step="0.5" value="${this._pending.graphics.menuCameraZoomSpeed ?? 16}">
+                        <span class="opts-value" id="menu-camera-zoom-speed-val">${(this._pending.graphics.menuCameraZoomSpeed ?? 16).toFixed(1)}</span>
+                        <span class="opts-hint">How quickly the camera follows each music pulse. Default: 16</span>
                     </div>
                     <div class="opts-row">
                         <label class="opts-label">Zoom Intensity</label>
-                        <input type="range" id="menu-camera-zoom-intensity-slider" min="0" max="10" step="0.1" value="${this._pending.graphics.menuCameraZoomIntensity ?? 3}">
-                        <span class="opts-value" id="menu-camera-zoom-intensity-val">${(this._pending.graphics.menuCameraZoomIntensity ?? 3).toFixed(1)}</span>
-                        <span class="opts-hint">How far the camera tries to move at full pulse. Default: 3</span>
+                        <input type="range" id="menu-camera-zoom-intensity-slider" min="0" max="10" step="0.1" value="${this._pending.graphics.menuCameraZoomIntensity ?? 5}">
+                        <span class="opts-value" id="menu-camera-zoom-intensity-val">${(this._pending.graphics.menuCameraZoomIntensity ?? 5).toFixed(1)}</span>
+                        <span class="opts-hint">Zoom strength multiplier. Default: 5</span>
                     </div>
                     <div class="opts-row">
                         <label class="opts-label">Maximum Zoom</label>

@@ -438,30 +438,16 @@ _updateFlybyObjects(dt, energy) {
 }
 
 _updateCameraBeatPulse(dt) {
-    // The menu song can finish loading after Menu.show()'s initial analyzer
-    // attempt. Keep retrying until the actual playing menu track is connected.
     const analyzer = this.audio?.getMenuPulseAnalyzer?.() || null;
     this._cameraPulseAnalyzer = analyzer;
 
     if (!analyzer) {
-        // During a refresh the selected music may still be downloading, or
-        // autoplay may be waiting for a gesture. Keep the menu camera alive
-        // using the smoothed menu energy until the real analyser is available.
-        const energy = Math.max(0, Math.min(1, Number(this._audioEnergy) || 0));
-        const fallbackTarget = Math.max(0, Math.min(0.7, (energy - 0.08) * 1.15));
-        const fallbackAlpha = 1 - Math.exp(-dt * (fallbackTarget > this._cameraAudioDrive ? 8 : 3.5));
-        this._cameraAudioDrive += (fallbackTarget - this._cameraAudioDrive) * fallbackAlpha;
-        this._cameraRmsEnvelope = this._cameraAudioDrive;
-        this._cameraBeatPulse = Math.max(
-            this._cameraBeatPulse * Math.exp(-dt * 5),
-            fallbackTarget * 0.16
-        );
+        this._cameraBeatPulse = 0;
+        this._cameraAudioDrive = 0;
+        this._cameraRmsEnvelope = 0;
         return;
     }
 
-    // Measure the actual waveform as well as the bass spectrum. The waveform
-    // gives a reliable continuous energy envelope; spectral flux adds the
-    // sharper kick accents that make the camera feel rhythm-synchronised.
     let rms = 0;
     try {
         const sampleCount = Math.max(1, analyzer.fftSize || 2048);
@@ -488,85 +474,40 @@ _updateCameraBeatPulse(dt) {
             rms = Math.sqrt(sum / sampleCount);
         }
     } catch (error) {
-        // Frequency-based response below remains available if waveform reads fail.
+        // Ignore waveform read errors.
     }
 
+    let specAvg = 0;
     const data = this.audio?.getMenuPulseFrequencyData?.();
-    if (!data || data.length < 18) {
-        const energy = Math.max(0, Math.min(1, Number(this._audioEnergy) || 0));
-        const fallbackTarget = Math.max(0, Math.min(0.7, (energy - 0.08) * 1.15));
-        const rmsTarget = Math.max(0, Math.min(1, (rms - 0.009) / 0.13));
-        const target = Math.max(rmsTarget, fallbackTarget);
-        const rmsAlpha = 1 - Math.exp(-dt * (target > this._cameraRmsEnvelope ? 22 : 5));
-        this._cameraRmsEnvelope += (target - this._cameraRmsEnvelope) * rmsAlpha;
-        this._cameraAudioDrive = this._cameraRmsEnvelope;
-        this._cameraBeatPulse = Math.max(
-            this._cameraBeatPulse * Math.exp(-dt * 4.5),
-            fallbackTarget * 0.16
-        );
-        return;
+    if (data && data.length > 0) {
+        let total = 0;
+        for (let i = 0; i < data.length; i++) {
+            total += data[i] / 255;
+        }
+        specAvg = total / data.length;
     }
 
-    let bassSum = 0;
-    let weightSum = 0;
-    let fluxSum = 0;
-    const firstBin = 1;
-    const lastBin = 16;
+    // Calibrated around observed rms (~0.018) and specAvg (~0.099) so it
+    // responds dynamically instead of falling back to a maxed _audioEnergy.
+    const rmsNorm = Math.max(0, (rms - 0.005) / 0.06);
+    const specNorm = Math.max(0, (specAvg - 0.03) / 0.25);
+    const instantLevel = Math.max(rmsNorm, specNorm);
 
-    for (let i = firstBin; i <= lastBin; i++) {
-        const weight = 1 - ((i - firstBin) / (lastBin - firstBin)) * 0.38;
-        const value = data[i] / 255;
-        const previous = this._cameraPreviousBins[i] || 0;
-        bassSum += value * weight;
-        weightSum += weight;
-        fluxSum += Math.max(0, value - previous);
-        this._cameraPreviousBins[i] = value;
-    }
-
-    const bass = bassSum / Math.max(0.001, weightSum);
-    const flux = fluxSum / (lastBin - firstBin + 1);
-    const rmsTarget = Math.max(0, Math.min(1, (rms - 0.009) / 0.13));
-    const rmsAlpha = 1 - Math.exp(-dt * (rmsTarget > this._cameraRmsEnvelope ? 22 : 5));
-    this._cameraRmsEnvelope += (rmsTarget - this._cameraRmsEnvelope) * rmsAlpha;
-
-    if (!this._cameraPulsePrimed) {
-        this._cameraBassEnvelope = bass;
-        this._cameraBassBaseline = bass;
-        this._cameraAudioDrive = Math.max(this._cameraRmsEnvelope, Math.min(1, bass * 2.0));
-        this._cameraPulsePrimed = true;
-        return;
-    }
-
-    const bassAttack = bass > this._cameraBassEnvelope ? 28 : 6;
-    const bassAlpha = 1 - Math.exp(-dt * bassAttack);
-    this._cameraBassEnvelope += (bass - this._cameraBassEnvelope) * bassAlpha;
-
-    const baselineAlpha = 1 - Math.exp(-dt * 0.8);
-    this._cameraBassBaseline += (this._cameraBassEnvelope - this._cameraBassBaseline) * baselineAlpha;
-
-    // Keep a musical low-end drive at all times, with additional pulses for
-    // actual kick transients. This is deliberately not a hard beat threshold.
-    const bassDrive = Math.max(0, Math.min(1, (this._cameraBassEnvelope - 0.035) * 2.0));
-    const bassAccent = Math.max(0, this._cameraBassEnvelope - this._cameraBassBaseline * 0.84);
-    const transient = Math.max(0, Math.min(1, bassAccent * 15 + flux * 30));
-    this._cameraBeatPulse = Math.max(
-        transient,
-        this._cameraBeatPulse * Math.exp(-dt * 5.2)
-    );
-
-    const driveTarget = Math.max(this._cameraRmsEnvelope * 0.58, bassDrive * 0.58);
-    const driveAlpha = 1 - Math.exp(-dt * (driveTarget > this._cameraAudioDrive ? 15 : 4.5));
-    this._cameraAudioDrive += (driveTarget - this._cameraAudioDrive) * driveAlpha;
+    this._cameraRmsEnvelope = instantLevel;
+    this._cameraAudioDrive = instantLevel;
+    this._cameraBeatPulse = instantLevel;
 }
 
 _updateSceneDynamics(dt) {
-    const energy = Math.max(0, Math.min(1, this._audioEnergy || 0));
-    const safeDt = Math.max(0, Math.min(dt, 0.1));
+    const energy = Math.max(0, Math.min(1, Number(this._audioEnergy) || 0));
+    const safeDt = Math.max(0, Math.min(Number(dt) || 0, 0.1));
     this._updateCameraBeatPulse(safeDt);
 
-    // Menu camera zoom is tuned independently from gameplay camera settings.
-    // The maximum is a hard distance cap, so a value of 3 means the camera can
-    // move at most 3 world units closer to its starting position.
+    const audioDrive = Math.max(0, Number(this._cameraAudioDrive) || 0);
+    const beatPulse = Math.max(0, Number(this._cameraBeatPulse) || 0);
+
+    // These preserve the original working zoom curve. The maximum setting
+    // only caps how far the camera can move; it does not alter the pulse.
     const graphics = this.saveData?.graphics || {};
     const readZoomSetting = (key, fallback, min, max) => {
         const value = Number(graphics[key]);
@@ -574,27 +515,36 @@ _updateSceneDynamics(dt) {
             ? Math.max(min, Math.min(max, value))
             : fallback;
     };
-    const zoomSpeed = readZoomSetting('menuCameraZoomSpeed', 10, 1, 30);
-    const zoomIntensity = readZoomSetting('menuCameraZoomIntensity', 3, 0, 10);
+    const zoomSpeed = readZoomSetting('menuCameraZoomSpeed', 16, 1, 30);
+    const minZoomDistance = 0.5;
+    const zoomPower = readZoomSetting('menuCameraZoomIntensity', 5, 0, 10);
     const maxZoomDistance = readZoomSetting('menuCameraZoomMax', 3, 0, 10);
 
-    if (this._camera?.camera && this._cameraBasePosition) {
-        // Read the detector values from this Menu instance. These are updated
-        // by _updateCameraBeatPulse() above on every frame.
-        const audioDrive = Math.max(0, Math.min(1, Number(this._cameraAudioDrive) || 0));
-        const beatPulse = Math.max(0, Math.min(1, Number(this._cameraBeatPulse) || 0));
-        const pulseTarget = Math.max(audioDrive, beatPulse);
-        const pulseAlpha = 1 - Math.exp(-safeDt * zoomSpeed);
-        this._cameraPulse += (pulseTarget - this._cameraPulse) * pulseAlpha;
+    if (this._camera && this._cameraBasePosition) {
+        const pulseTarget = Math.max(0, Math.max(audioDrive, beatPulse));
+        const currentPulse = Number.isFinite(this._cameraPulse) ? this._cameraPulse : 0;
 
-        const rawZoomDistance = Math.max(0, this._cameraPulse) * zoomIntensity;
-        const zoomDistance = Math.min(maxZoomDistance, rawZoomDistance);
+        if (!Number.isFinite(zoomSpeed) || zoomSpeed <= 0) {
+            this._cameraPulse = pulseTarget;
+        } else {
+            const alpha = 1 - Math.exp(-safeDt * zoomSpeed);
+            this._cameraPulse = currentPulse + (pulseTarget - currentPulse) * alpha;
+        }
+
+        const rawZoomDistance = this._cameraPulse * zoomPower;
+        const zoomDistance = Math.min(
+            maxZoomDistance,
+            Math.max(Math.min(minZoomDistance, maxZoomDistance), rawZoomDistance)
+        );
+
         this._camera.setPosition(
             this._cameraBasePosition.x,
             this._cameraBasePosition.y,
             this._cameraBasePosition.z - zoomDistance
         );
-        this._camera.camera.fov = this._cameraBaseFov;
+        if (this._camera.camera && this._cameraBaseFov !== undefined) {
+            this._camera.camera.fov = this._cameraBaseFov;
+        }
     }
 
     const ballY = 1.05 + Math.sin(this._t * 1.1) * 0.22;
