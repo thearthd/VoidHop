@@ -6,6 +6,54 @@ const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZ
 
 const Auth = {
     _SESSION_KEY: 'voidhop_session',
+    _sessionMonitorTimer: null,
+    _sessionMonitorBusy: false,
+    _sessionVisibilityHandler: null,
+    _sessionOnlineHandler: null,
+
+    _stopSessionMonitor() {
+        if (this._sessionMonitorTimer) clearInterval(this._sessionMonitorTimer);
+        this._sessionMonitorTimer = null;
+        if (this._sessionVisibilityHandler) {
+            document.removeEventListener('visibilitychange', this._sessionVisibilityHandler);
+            this._sessionVisibilityHandler = null;
+        }
+        if (this._sessionOnlineHandler) {
+            window.removeEventListener('online', this._sessionOnlineHandler);
+            this._sessionOnlineHandler = null;
+        }
+        this._sessionMonitorBusy = false;
+    },
+
+    startSessionMonitor() {
+        this._stopSessionMonitor();
+        if (!this.getSession()) return;
+
+        const validate = async () => {
+            if (this._sessionMonitorBusy || !this.getSession()) return;
+            if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+            if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+
+            this._sessionMonitorBusy = true;
+            try {
+                // getAccountInfo is authenticated by the same server-side
+                // session lookup used by saves, rewards, and leaderboards.
+                // A revoked token receives 401 and handleSessionExpired logs
+                // this browser out without affecting guest/offline gameplay.
+                await this._call('getAccountInfo');
+            } finally {
+                this._sessionMonitorBusy = false;
+            }
+        };
+
+        this._sessionMonitorTimer = setInterval(validate, 15000);
+        this._sessionVisibilityHandler = () => {
+            if (document.visibilityState === 'visible') validate();
+        };
+        this._sessionOnlineHandler = () => validate();
+        document.addEventListener('visibilitychange', this._sessionVisibilityHandler);
+        window.addEventListener('online', this._sessionOnlineHandler);
+    },
 
     _setSession(username, token) {
         // sessionStorage reduces persistence after browser restarts. This is
@@ -13,6 +61,7 @@ const Auth = {
         sessionStorage.setItem(this._SESSION_KEY, JSON.stringify({ username, token }));
         // Remove the old password-hash-as-token session from localStorage.
         localStorage.removeItem(this._SESSION_KEY);
+        this.startSessionMonitor();
         window.dispatchEvent(new Event('voidhopAuthChanged'));
     },
 
@@ -30,9 +79,16 @@ const Auth = {
 
     handleSessionExpired(message, status = 401) {
         if (status !== 401 || !/session has expired|session expired/i.test(String(message || ''))) return false;
+        const hadSession = !!this.getSession();
         sessionStorage.removeItem(this._SESSION_KEY);
         localStorage.removeItem(this._SESSION_KEY);
+        this._stopSessionMonitor();
         window.dispatchEvent(new Event('voidhopAuthChanged'));
+        if (hadSession) {
+            window.dispatchEvent(new CustomEvent('voidhopSessionExpired', {
+                detail: { message: 'This account was signed in on another browser or device.' }
+            }));
+        }
         return true;
     },
 
@@ -100,6 +156,7 @@ const Auth = {
     logout() {
         // Best-effort server revocation; clear the local bearer token immediately.
         if (this.getSession()) void this._call('logout').catch(() => {});
+        this._stopSessionMonitor();
         sessionStorage.removeItem(this._SESSION_KEY);
         localStorage.removeItem(this._SESSION_KEY);
         window.dispatchEvent(new Event('voidhopAuthChanged'));
@@ -175,8 +232,10 @@ const Auth = {
         if (answer) payload.recoveryAnswer = answer;
         const result = await this._call('deleteAccount', payload);
         if (result.ok) {
+            this._stopSessionMonitor();
             sessionStorage.removeItem(this._SESSION_KEY);
             localStorage.removeItem(this._SESSION_KEY);
+            window.dispatchEvent(new Event('voidhopAuthChanged'));
         }
         return result;
     },
@@ -184,3 +243,5 @@ const Auth = {
 
 // Other modules (leaderboards, settings, etc.) look the client up on `window`.
 window.Auth = Auth;
+// Resume validation when this page itself is restored with a saved tab session.
+if (Auth.getSession()) Auth.startSessionMonitor();
