@@ -143,7 +143,7 @@ const ASSET_URLS = {
     // ── Audio — Music ────────────────────────────────────────────────────────
     music_menu:     BASE_CDN + 'Audio/Music/VoidHopMenuTheme.mp3',
     music_game:     BASE_CDN + 'Audio/Music/VoidHopGameTheme.mp3',
-    music_game_og:  BASE_CDN + 'Audio/Music/VoidHopGameThemeOG.mp3',
+    music_menu_og:  BASE_CDN + 'Audio/Music/VoidHopMenuThemeOG.mp3',
     music_ffa:      BASE_CDN + 'Audio/Music/VoidFFAisFUN.mp3',
 };
 
