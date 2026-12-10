@@ -525,6 +525,14 @@ function showAuthScreen() {
 }
 window._voidhopApp.showAuthScreen = showAuthScreen;
 
+// If another browser signs into this account, discard the old signed-in scene
+// and return this tab to authentication. The account remains usable as a guest.
+window.addEventListener('voidhopSessionExpired', () => {
+    window.__VOIDHOP_REAUTH_REQUIRED__ = true;
+    audio.stopMusic();
+    showMenu();
+});
+
 function showMenu() {
 
 
@@ -538,6 +546,13 @@ function showMenu() {
         currentMenu = null;
     }
     cleanupScene();
+
+        if (window.__VOIDHOP_REAUTH_REQUIRED__) {
+            window.__VOIDHOP_REAUTH_REQUIRED__ = false;
+            audio.stopMusic();
+            showAuthScreen();
+            return;
+        }
 
         currentMenu = new Menu(app, audio, saveData,
             /* onPlay */ () => { showDifficultyPicker(); },
