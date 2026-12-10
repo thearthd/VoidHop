@@ -20,6 +20,14 @@ this._entities = new EntityPool();
         this._t = 0;
         this._platformEntity = null;
         this._hoverEntity = null;
+        this._energyParticles = [];
+        this._energyRings = [];
+        this._energyMaterials = [];
+        this._audioEnergy = 0;
+        this._audioBass = 0;
+        this._beatPulse = 0;
+        this._cameraBaseFov = 55;
+        this._cameraBasePosition = [-1.5, 2.5, 10];
     }
 
 show(assets) {
@@ -81,6 +89,9 @@ applyGraphicsSettings() {
     for (const mat of this._spectrumMats || []) {
         try { mat?.destroy?.(); } catch (e) {}
     }
+    for (const mat of this._energyMaterials || []) {
+        try { mat?.destroy?.(); } catch (e) {}
+    }
     try { this._ballMat?.destroy?.(); } catch (e) {}
     this._cameraFrame = null;
     this._bgMat = null;
@@ -99,6 +110,12 @@ applyGraphicsSettings() {
     this._spectrumBars = null;
     this._spectrumMats = null;
     this._specLight = null;
+    this._energyParticles = [];
+    this._energyRings = [];
+    this._energyMaterials = [];
+    this._audioEnergy = 0;
+    this._audioBass = 0;
+    this._beatPulse = 0;
     this._setupScene(this._lastAssets);
 }
 
@@ -177,6 +194,33 @@ _updateSpectrum(t, specTickDt = 1/30) {
     const BAR_COUNT = this._spectrumBars.length;
     const freqData = this._specAnalyzer ? this.audio.getMenuFrequencyData() : null;
 
+    // Turn the soundtrack into one stable energy signal. Bass hits lead the
+    // response; mids and highs add movement without making every transient
+    // jerk the camera or the menu model around.
+    if (freqData && freqData.length) {
+        const averageBand = (start, end) => {
+            const limit = Math.min(end, freqData.length);
+            if (limit <= start) return 0;
+            let total = 0;
+            for (let i = start; i < limit; i++) total += freqData[i];
+            return total / ((limit - start) * 255);
+        };
+        const bass = averageBand(0, 9);
+        const mids = averageBand(9, 34);
+        const highs = averageBand(34, 76);
+        const targetEnergy = Math.max(0, Math.min(1, (bass * 0.62 + mids * 0.28 + highs * 0.10) * 3.4));
+        const energyAlpha = 1 - Math.exp(-specTickDt * (targetEnergy > this._audioEnergy ? 11 : 4));
+        this._audioEnergy += (targetEnergy - this._audioEnergy) * energyAlpha;
+        if (bass - this._audioBass > 0.055) {
+            this._beatPulse = Math.max(this._beatPulse, Math.min(1, bass * 2.2));
+        }
+        this._audioBass = bass;
+    } else {
+        const fallbackEnergy = 0.12 + Math.abs(Math.sin(t * 1.8)) * 0.07;
+        this._audioEnergy += (fallbackEnergy - this._audioEnergy) * (1 - Math.exp(-specTickDt * 1.5));
+        this._audioBass *= Math.exp(-specTickDt * 2);
+    }
+
     // Compute volume-independent normalization: find the peak bin value so
     // the spectrum always fills to full height regardless of system volume.
     let freqMax = 1;
@@ -235,10 +279,162 @@ b.entity.setLocalScale(bw, h, 0.001);
         this._specLight.light.intensity = 1.2 + Math.sin(t * 2.8) * 0.6;
     }
 }
+
+_buildEnergyField() {
+    const graphics = this.saveData.graphics || {};
+    if (graphics.stars === false || graphics.particles === false) return;
+
+    this._energyParticles = [];
+    this._energyRings = [];
+    this._energyMaterials = [];
+
+    const makeMaterial = (color, intensity, opacity = 0.82) => {
+        const material = new pc.StandardMaterial();
+        material.diffuse = new pc.Color(0, 0, 0);
+        material.emissive = color;
+        material.emissiveIntensity = intensity;
+        material.useLighting = false;
+        material.blendType = pc.BLEND_ADDITIVE;
+        material.depthWrite = false;
+        material.opacity = opacity;
+        material.update();
+        this._energyMaterials.push(material);
+        return material;
+    };
+
+    const cyanMat = makeMaterial(new pc.Color(0.08, 0.82, 1.0), 1.25);
+    const violetMat = makeMaterial(new pc.Color(0.47, 0.12, 1.0), 1.15, 0.72);
+
+    // Three thin orbital rings give the center platform a defined energy core.
+    const ringDefs = [
+        { scale: [3.35, 0.035, 3.35], y: -1.22, speed: 10, material: cyanMat, intensity: 1.0 },
+        { scale: [2.65, 0.025, 2.65], y: -1.18, speed: -16, material: violetMat, intensity: 0.9 },
+        { scale: [3.75, 0.018, 3.75], y: -1.25, speed: 7, material: cyanMat, intensity: 0.68 },
+    ];
+
+    for (const def of ringDefs) {
+        const ring = new pc.Entity('menu_energy_ring');
+        ring.addComponent('render', {
+            type: 'torus',
+            castShadows: false,
+            receiveShadows: false,
+        });
+        ring.setLocalScale(def.scale[0], def.scale[1], def.scale[2]);
+        ring.setPosition(0, def.y, 2);
+        ring.render.meshInstances[0].material = def.material;
+        this.app.root.addChild(ring);
+        this._entities.push(ring);
+        this._energyRings.push({
+            entity: ring,
+            material: def.material,
+            baseScale: def.scale,
+            baseY: def.y,
+            speed: def.speed,
+            baseIntensity: def.intensity,
+        });
+    }
+
+    // Floating motes orbit the ball and fall toward the platform like charged
+    // particles being pulled into a rift. Low-detail mode uses fewer entities.
+    const particleCount = this.saveData.lowDetail ? 18 : 34;
+    for (let i = 0; i < particleCount; i++) {
+        const entity = new pc.Entity('menu_energy_particle_' + i);
+        entity.addComponent('render', {
+            type: 'sphere',
+            castShadows: false,
+            receiveShadows: false,
+        });
+
+        const material = (i % 4 === 0) ? violetMat : cyanMat;
+        entity.render.meshInstances[0].material = material;
+        const baseScale = 0.025 + Math.random() * 0.045;
+        const angle = (i / particleCount) * Math.PI * 2 + Math.random() * 0.4;
+        const radius = 1.55 + Math.random() * 1.25;
+        const baseY = -0.35 + Math.random() * 1.35;
+        entity.setLocalScale(baseScale, baseScale, baseScale);
+        entity.setPosition(Math.cos(angle) * radius, baseY, 2 + Math.sin(angle) * radius * 0.48);
+        this.app.root.addChild(entity);
+        this._entities.push(entity);
+        this._energyParticles.push({
+            entity,
+            material,
+            angle,
+            radius,
+            baseY,
+            baseScale,
+            speed: 0.22 + Math.random() * 0.46,
+            phase: Math.random() * Math.PI * 2,
+            direction: i % 2 === 0 ? 1 : -1,
+        });
+    }
+}
+
+_updateSceneDynamics(dt) {
+    const energy = Math.max(0, Math.min(1, this._audioEnergy || 0));
+    const beat = Math.max(0, Math.min(1, this._beatPulse || 0));
+    this._beatPulse *= Math.exp(-Math.max(0, dt) * 5.5);
+
+    // A restrained FOV pulse makes the whole 3D scene breathe with the bass.
+    // It is intentionally small so the menu UI remains perfectly stable.
+    if (this._camera?.camera) {
+        const targetFov = this._cameraBaseFov - energy * 1.7 - beat * 0.85;
+        const fovAlpha = 1 - Math.exp(-dt * 4.0);
+        this._camera.camera.fov += (targetFov - this._camera.camera.fov) * fovAlpha;
+
+        const base = this._cameraBasePosition;
+        this._camera.setPosition(
+            base[0] + Math.sin(this._t * 0.22) * 0.035,
+            base[1] + energy * 0.035,
+            base[2] - energy * 0.12 - beat * 0.055
+        );
+        this._camera.setEulerAngles(-6 + Math.sin(this._t * 0.18) * 0.12, 2, 0);
+    }
+
+    if (this._ballEntity) {
+        const scale = 1.25 * (1 + energy * 0.042 + beat * 0.026);
+        this._ballEntity.setLocalScale(scale, scale, scale);
+    }
+
+    if (this._hoverEntity) {
+        this._hoverEntity.setPosition(0, -1 + Math.sin(this._t * 0.8) * 0.045 - energy * 0.055, 2);
+    }
+
+    if (this._specLight?.light) {
+        this._specLight.light.intensity = 1.15 + energy * 2.0 + beat * 0.75;
+    }
+
+    for (const ring of this._energyRings || []) {
+        const swell = 1 + energy * 0.035 + beat * 0.025;
+        ring.entity.setLocalScale(
+            ring.baseScale[0] * swell,
+            ring.baseScale[1],
+            ring.baseScale[2] * swell
+        );
+        ring.entity.setEulerAngles(0, this._t * ring.speed, 0);
+        ring.material.emissiveIntensity = ring.baseIntensity * (0.75 + energy * 1.5 + beat * 0.8);
+        ring.material.update();
+    }
+
+    for (const particle of this._energyParticles || []) {
+        particle.angle += dt * particle.speed * particle.direction * (1 + energy * 0.32);
+        const drift = Math.sin(this._t * 0.72 + particle.phase);
+        const radius = particle.radius + energy * 0.10 + beat * 0.045;
+        particle.entity.setPosition(
+            Math.cos(particle.angle) * radius,
+            particle.baseY + drift * 0.16 + Math.sin(particle.angle * 1.8) * 0.08,
+            2 + Math.sin(particle.angle) * radius * 0.48
+        );
+        const scale = particle.baseScale * (0.78 + (drift + 1) * 0.18 + energy * 0.28 + beat * 0.16);
+        particle.entity.setLocalScale(scale, scale, scale);
+    }
+}
+
 _setupScene(assets) {
     const cam = new pc.Entity('menu_cam');
+    this._cameraBaseFov = 55;
+    this._cameraBasePosition = [-1.5, 2.5, 10];
     cam.addComponent('camera', {
-        fov: 55,
+        fov: this._cameraBaseFov,
         clearColor: new pc.Color(0, 0, 0, 0),
         nearClip: 0.1,
         farClip: 200,
@@ -331,6 +527,8 @@ if (postFxEnabled) {
             // Keep a shared mat reference for the _starMat property consumers
             if (stars.length) this._starMat = stars[0].mat;
         }
+
+        this._buildEnergyField();
     }
 
 _buildPlatformScene() {
@@ -641,6 +839,7 @@ if (this._specAccum >= specInterval) {
     this._updateSpectrum(this._t, specInterval);
 }
 
+    this._updateSceneDynamics(dt);
 }
 
 _buildBallEntity() {
@@ -838,6 +1037,12 @@ if (this._onRunEnded)  { window.removeEventListener('runEnded', this._onRunEnded
             for (const mat of this._spectrumMats || []) {
                 try { mat?.destroy?.(); } catch (e) {}
             }
+            for (const mat of this._energyMaterials || []) {
+                try { mat?.destroy?.(); } catch (e) {}
+            }
+            this._energyMaterials = [];
+            this._energyParticles = [];
+            this._energyRings = [];
             this._cameraFrame = null;
             this._bgMat = null;
             this._ballMat = null;
