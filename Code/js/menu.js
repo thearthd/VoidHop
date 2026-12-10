@@ -189,9 +189,7 @@ this._spectrumBars.push({ entity: bar, baseX: x, baseY: BASE_Y, phase: (i / BAR_
 }
 
 _updateSpectrum(t, specTickDt = 1/30) {
-    if (!this._spectrumBars) return;
-
-    const BAR_COUNT = this._spectrumBars.length;
+    const BAR_COUNT = this._spectrumBars?.length || 0;
     const freqData = this._specAnalyzer ? this.audio.getMenuFrequencyData() : null;
 
     // Turn the soundtrack into one stable energy signal. Bass hits lead the
@@ -220,6 +218,9 @@ _updateSpectrum(t, specTickDt = 1/30) {
         this._audioEnergy += (fallbackEnergy - this._audioEnergy) * (1 - Math.exp(-specTickDt * 1.5));
         this._audioBass *= Math.exp(-specTickDt * 2);
     }
+
+    // The scene still reacts to the music when the visible spectrum is disabled.
+    if (!BAR_COUNT) return;
 
     // Compute volume-independent normalization: find the peak bin value so
     // the spectrum always fills to full height regardless of system volume.
@@ -305,11 +306,38 @@ _buildEnergyField() {
     const cyanMat = makeMaterial(new pc.Color(0.08, 0.82, 1.0), 1.25);
     const violetMat = makeMaterial(new pc.Color(0.47, 0.12, 1.0), 1.15, 0.72);
 
+    // Light the platform and the equipped ball with the same cool palette.
+    const coreLight = new pc.Entity('menu_rift_light');
+    coreLight.addComponent('light', {
+        type: 'point',
+        color: new pc.Color(0.08, 0.28, 1.0),
+        intensity: 1.7,
+        range: 9,
+        castShadows: false,
+    });
+    coreLight.setPosition(0, -0.45, 2.1);
+    this.app.root.addChild(coreLight);
+    this._entities.push(coreLight);
+    this._platformGlowLight = coreLight;
+
+    const rimLight = new pc.Entity('menu_ball_rim_light');
+    rimLight.addComponent('light', {
+        type: 'point',
+        color: new pc.Color(0.12, 0.82, 1.0),
+        intensity: 1.0,
+        range: 6,
+        castShadows: false,
+    });
+    rimLight.setPosition(1.5, 1.2, 2.0);
+    this.app.root.addChild(rimLight);
+    this._entities.push(rimLight);
+    this._rimLight = rimLight;
+
     // Three thin orbital rings give the center platform a defined energy core.
     const ringDefs = [
-        { scale: [3.35, 0.035, 3.35], y: -1.22, speed: 10, material: cyanMat, intensity: 1.0 },
-        { scale: [2.65, 0.025, 2.65], y: -1.18, speed: -16, material: violetMat, intensity: 0.9 },
-        { scale: [3.75, 0.018, 3.75], y: -1.25, speed: 7, material: cyanMat, intensity: 0.68 },
+        { scale: [3.35, 0.035, 3.35], y: -1.22, speed: 10, tilt: 13, material: cyanMat, intensity: 1.0 },
+        { scale: [2.65, 0.025, 2.65], y: -1.18, speed: -16, tilt: -18, material: violetMat, intensity: 0.9 },
+        { scale: [3.75, 0.018, 3.75], y: -1.25, speed: 7, tilt: 5, material: cyanMat, intensity: 0.68 },
     ];
 
     for (const def of ringDefs) {
@@ -330,6 +358,7 @@ _buildEnergyField() {
             baseScale: def.scale,
             baseY: def.y,
             speed: def.speed,
+            tilt: def.tilt,
             baseIntensity: def.intensity,
         });
     }
@@ -402,6 +431,14 @@ _updateSceneDynamics(dt) {
     if (this._specLight?.light) {
         this._specLight.light.intensity = 1.15 + energy * 2.0 + beat * 0.75;
     }
+    if (this._platformGlowLight?.light) {
+        this._platformGlowLight.light.intensity = 1.0 + energy * 2.5 + beat * 1.0;
+    }
+    if (this._rimLight?.light && this._ballEntity) {
+        const ballY = 1.05 + Math.sin(this._t * 1.1) * 0.22;
+        this._rimLight.setPosition(1.45, ballY, 1.55);
+        this._rimLight.light.intensity = 0.75 + energy * 1.5 + beat * 0.9;
+    }
 
     for (const ring of this._energyRings || []) {
         const swell = 1 + energy * 0.035 + beat * 0.025;
@@ -410,7 +447,11 @@ _updateSceneDynamics(dt) {
             ring.baseScale[1],
             ring.baseScale[2] * swell
         );
-        ring.entity.setEulerAngles(0, this._t * ring.speed, 0);
+        ring.entity.setEulerAngles(
+            ring.tilt + Math.sin(this._t * 0.35 + ring.speed) * 1.2,
+            this._t * ring.speed,
+            ring.tilt * 0.7
+        );
         ring.material.emissiveIntensity = ring.baseIntensity * (0.75 + energy * 1.5 + beat * 0.8);
         ring.material.update();
     }
@@ -552,12 +593,15 @@ _buildPlatformScene() {
         renders.forEach(render => {
             render.meshInstances.forEach(mi => {
                 const mat = mi.material.clone();
-                mat.emissive = new pc.Color(0.3, 0.3, 0.3);
-                mat.emissiveIntensity = 1;
-                mat.diffuse = new pc.Color(0.4, 0.4, 0.4);
-                mat.specular = new pc.Color(0, 0, 0);
-                mat.metalness = 0;
-                mat.gloss = 0;
+                // Give the menu platform a dark amethyst-metal finish instead
+                // of the flat neutral-grey material that swallowed the scene.
+                mat.emissive = new pc.Color(0.075, 0.025, 0.16);
+                mat.emissiveIntensity = 0.72;
+                mat.diffuse = new pc.Color(0.12, 0.085, 0.19);
+                mat.specular = new pc.Color(0.28, 0.2, 0.48);
+                mat.metalness = 0.62;
+                mat.gloss = 0.78;
+                mat.useMetalness = true;
                 mat.emissiveMap = mi.material.emissiveMap || mi.material.diffuseMap || mi.material.colorMap || null;
                 mat.update();
                 mi.material = mat;
