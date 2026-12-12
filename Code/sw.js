@@ -1,7 +1,7 @@
 /* VoidHop offline cache. Each hosting origin keeps its own independent cache. */
 'use strict';
 
-const CACHE_VERSION = 'voidhop-offline-v69-menu-render-fallback';
+const CACHE_VERSION = 'voidhop-offline-v70-menu-camera-rollback';
 const SHELL_CACHE = CACHE_VERSION + '-shell';
 const FILE_CACHE = CACHE_VERSION + '-files';
 const ASSET_CACHE = CACHE_VERSION + '-remote-assets';
