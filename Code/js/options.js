@@ -403,6 +403,17 @@ show() {
                         <button type="button" class="btn btn-secondary" id="cam-reset-btn">↺ Reset to Default</button>
                     </div>
                 </section>
+                <section class="opts-section">
+                    <h2 class="opts-section-title">MENU CAMERA BOUNCE</h2>
+                    <p class="opts-hint">Turn the music-reactive main-menu camera movement on or off. The zoom values are fixed: speed 16, intensity 0.5, maximum zoom 2.7.</p>
+                    <div class="opts-row">
+                        <label class="opts-label" for="menu-camera-bounce-toggle">Camera Bounce</label>
+                        <div class="toggle-wrap">
+                            <input type="checkbox" id="menu-camera-bounce-toggle" ${this._pending.graphics.menuCameraBounce !== false ? 'checked' : ''}>
+                            <label class="toggle-label" for="menu-camera-bounce-toggle"></label>
+                        </div>
+                    </div>
+                </section>
 
                 <section class="opts-section">
                     <h2 class="opts-section-title">HUD LAYOUT</h2>
@@ -505,6 +516,10 @@ show() {
     };
     document.getElementById('mobile-boost-mode').onchange = event => {
         this._pending.mobile.boostMode = event.target.value === 'doubleTap' ? 'doubleTap' : 'button';
+        this._markDirty();
+    };
+    document.getElementById('menu-camera-bounce-toggle').onchange = event => {
+        this._pending.graphics.menuCameraBounce = event.target.checked;
         this._markDirty();
     };
 
@@ -615,6 +630,9 @@ document.getElementById('gfx-reset-btn').onclick = () => {
         const el = document.getElementById(`gfx-${key}-toggle`);
         if (el) el.checked = !!def[key];
     });
+    this._pending.graphics.menuCameraBounce = def.menuCameraBounce;
+    const menuBounceToggle = document.getElementById('menu-camera-bounce-toggle');
+    if (menuBounceToggle) menuBounceToggle.checked = def.menuCameraBounce !== false;
     this._markDirty();
 };
 

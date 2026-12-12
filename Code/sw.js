@@ -1,7 +1,7 @@
 /* VoidHop offline cache. Each hosting origin keeps its own independent cache. */
 'use strict';
 
-const CACHE_VERSION = 'voidhop-offline-v71-restore-build53-camera';
+const CACHE_VERSION = 'voidhop-offline-v72-fixed-menu-camera-bounce';
 const SHELL_CACHE = CACHE_VERSION + '-shell';
 const FILE_CACHE = CACHE_VERSION + '-files';
 const ASSET_CACHE = CACHE_VERSION + '-remote-assets';

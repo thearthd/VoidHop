@@ -1,7 +1,7 @@
 // VoidHop Constants & Configuration
 const VOIDHOP = {
     VERSION: '1.0.0',
-    BUILD_VERSION: 61, // Server-enforced client build; increment on every production rollout.
+    BUILD_VERSION: 62, // Server-enforced client build; increment on every production rollout.
 
 RARITY: {
     common:    { label: 'Common',    color: '#aaaaaa', glow: 'rgba(170,170,170,0.4)', border: 'rgba(170,170,170,0.4)' },
@@ -226,6 +226,7 @@ const SaveData = {
                 spectrumSpacing: 0.65,
                 spectrumBarWidth: 0.5,
                 spectrumFps: 60,
+                menuCameraBounce: true,
             },
             controls: {
                 left: 'ArrowLeft',
@@ -523,6 +524,7 @@ _cleanList(value, fallback = []) {
         result.graphics.models = !!result.graphics.models;
         result.graphics.showFps = !!result.graphics.showFps;
         result.graphics.menuSpectrum = !!result.graphics.menuSpectrum;
+        result.graphics.menuCameraBounce = result.graphics.menuCameraBounce !== false;
         result.graphics.spectrumBars = Math.max(1, Math.min(256, Math.floor(Number(result.graphics.spectrumBars) || d.graphics.spectrumBars)));
         result.graphics.spectrumIntensity = Math.max(0, Math.min(100, Math.floor(Number(result.graphics.spectrumIntensity) || d.graphics.spectrumIntensity)));
         result.graphics.spectrumOpacity = Math.max(0, Math.min(1, Number(result.graphics.spectrumOpacity) || d.graphics.spectrumOpacity));

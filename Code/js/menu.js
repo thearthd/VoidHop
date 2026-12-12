@@ -506,30 +506,40 @@ _updateSceneDynamics(dt) {
     const audioDrive = Math.max(0, Number(this._cameraAudioDrive) || 0);
     const beatPulse = Math.max(0, Number(this._cameraBeatPulse) || 0);
 
-    // Tune these three values to shape the zoom feel:
-    const zoomSpeed = 10;       // How fast it chases the target (higher = snappier)
-    const minZoomDistance = 0.2;  // Minimum zoom offset from _cameraBasePosition.z
-    const zoomPower = 3;        // Multiplier on pulse strength (higher = stronger zoom)
+    // Fixed menu-camera response. The player can only enable or disable it.
+    const cameraBounceEnabled = this.saveData.graphics?.menuCameraBounce !== false;
+    const zoomSpeed = 16;
+    const minZoomDistance = 0.2;
+    const zoomPower = 0.5;
+    const maxZoomDistance = 2.7;
 
     if (this._camera && this._cameraBasePosition) {
-        const pulseTarget = Math.max(0, Math.max(audioDrive, beatPulse));
-        const currentPulse = Number.isFinite(this._cameraPulse) ? this._cameraPulse : 0;
+        if (cameraBounceEnabled) {
+            const pulseTarget = Math.max(0, Math.max(audioDrive, beatPulse));
+            const currentPulse = Number.isFinite(this._cameraPulse) ? this._cameraPulse : 0;
 
-        if (!Number.isFinite(zoomSpeed) || zoomSpeed <= 0) {
-            this._cameraPulse = pulseTarget;
-        } else {
             const alpha = 1 - Math.exp(-safeDt * zoomSpeed);
             this._cameraPulse = currentPulse + (pulseTarget - currentPulse) * alpha;
+
+            const rawZoomDistance = this._cameraPulse * zoomPower;
+            const zoomDistance = Math.min(
+                maxZoomDistance,
+                Math.max(minZoomDistance, rawZoomDistance)
+            );
+
+            this._camera.setPosition(
+                this._cameraBasePosition.x,
+                this._cameraBasePosition.y,
+                this._cameraBasePosition.z - zoomDistance
+            );
+        } else {
+            this._cameraPulse = 0;
+            this._camera.setPosition(
+                this._cameraBasePosition.x,
+                this._cameraBasePosition.y,
+                this._cameraBasePosition.z
+            );
         }
-
-        const rawZoomDistance = this._cameraPulse * zoomPower;
-        const zoomDistance = Math.max(minZoomDistance, rawZoomDistance);
-
-        this._camera.setPosition(
-            this._cameraBasePosition.x,
-            this._cameraBasePosition.y,
-            this._cameraBasePosition.z - zoomDistance
-        );
         if (this._camera.camera && this._cameraBaseFov !== undefined) {
             this._camera.camera.fov = this._cameraBaseFov;
         }
