@@ -404,28 +404,20 @@ show() {
                     </div>
                 </section>
                 <section class="opts-section">
-                    <h2 class="opts-section-title">MENU CAMERA ZOOM</h2>
-                    <p class="opts-hint">Controls the music-reactive zoom in the main menu. These settings do not change gameplay camera movement.</p>
+                    <h2 class="opts-section-title">MENU CAMERA BOUNCE</h2>
+                    <p class="opts-hint">Toggle the music-reactive camera movement in the main menu. The zoom response is fixed and does not affect gameplay.</p>
                     <div class="opts-row">
-                        <label class="opts-label">Zoom Speed</label>
-                        <input type="range" id="menu-camera-zoom-speed-slider" min="1" max="30" step="0.5" value="${this._pending.graphics.menuCameraZoomSpeed ?? 16}">
-                        <span class="opts-value" id="menu-camera-zoom-speed-val">${(this._pending.graphics.menuCameraZoomSpeed ?? 16).toFixed(1)}</span>
-                        <span class="opts-hint">How quickly the camera follows each music pulse. Default: 16</span>
+                        <label class="opts-label" for="menu-camera-bounce-toggle">Camera Bounce</label>
+                        <div class="toggle-wrap">
+                            <input type="checkbox" id="menu-camera-bounce-toggle" ${this._pending.graphics.menuCameraBounce !== false ? 'checked' : ''}>
+                            <label class="toggle-label" for="menu-camera-bounce-toggle"></label>
+                        </div>
+                        <span class="opts-hint">Turn the music-reactive camera bounce on or off.</span>
                     </div>
                     <div class="opts-row">
-                        <label class="opts-label">Zoom Intensity</label>
-                        <input type="range" id="menu-camera-zoom-intensity-slider" min="0" max="10" step="0.1" value="${this._pending.graphics.menuCameraZoomIntensity ?? 5}">
-                        <span class="opts-value" id="menu-camera-zoom-intensity-val">${(this._pending.graphics.menuCameraZoomIntensity ?? 5).toFixed(1)}</span>
-                        <span class="opts-hint">Zoom strength multiplier. Default: 5</span>
-                    </div>
-                    <div class="opts-row">
-                        <label class="opts-label">Maximum Zoom</label>
-                        <input type="range" id="menu-camera-zoom-max-slider" min="0" max="10" step="0.1" value="${this._pending.graphics.menuCameraZoomMax ?? 3}">
-                        <span class="opts-value" id="menu-camera-zoom-max-val">${(this._pending.graphics.menuCameraZoomMax ?? 3).toFixed(1)}</span>
-                        <span class="opts-hint">Hard limit in scene units. 3 means the camera can move no more than 3 units closer. Default: 3</span>
-                    </div>
-                    <div class="opts-row">
-                        <button type="button" class="btn btn-secondary" id="menu-camera-zoom-reset-btn">↺ Reset to Default</button>
+                        <span class="opts-label">Fixed Zoom Settings</span>
+                        <span class="opts-value">16 / 0.5 / 2.7</span>
+                        <span class="opts-hint">Speed / Intensity / Maximum Zoom</span>
                     </div>
                 </section>
                 <section class="opts-section">
@@ -598,37 +590,8 @@ this._linkSlider('spectrum-barwidth-slider', 'spectrum-barwidth-val', 'float', 0
     this._markDirty();
 });
 
-    this._linkSlider('menu-camera-zoom-speed-slider', 'menu-camera-zoom-speed-val', 'float', 1, 30, 1, val => {
-        this._pending.graphics.menuCameraZoomSpeed = val;
-        this._markDirty();
-    });
-    this._linkSlider('menu-camera-zoom-intensity-slider', 'menu-camera-zoom-intensity-val', 'float', 0, 10, 1, val => {
-        this._pending.graphics.menuCameraZoomIntensity = val;
-        this._markDirty();
-    });
-    this._linkSlider('menu-camera-zoom-max-slider', 'menu-camera-zoom-max-val', 'float', 0, 10, 1, val => {
-        this._pending.graphics.menuCameraZoomMax = val;
-        this._markDirty();
-    });
-
-    document.getElementById('menu-camera-zoom-reset-btn').onclick = () => {
-        const defaults = SaveData.defaults().graphics;
-        const values = [
-            ['menuCameraZoomSpeed', 'menu-camera-zoom-speed-slider', 'menu-camera-zoom-speed-val'],
-            ['menuCameraZoomIntensity', 'menu-camera-zoom-intensity-slider', 'menu-camera-zoom-intensity-val'],
-            ['menuCameraZoomMax', 'menu-camera-zoom-max-slider', 'menu-camera-zoom-max-val'],
-        ];
-        values.forEach(([key, sliderId, valueId]) => {
-            const value = defaults[key];
-            this._pending.graphics[key] = value;
-            const slider = document.getElementById(sliderId);
-            const valueEl = document.getElementById(valueId);
-            if (slider) {
-                slider.value = String(value);
-                slider.closest('.vh-touch-range')?._renderTouchSlider?.();
-            }
-            if (valueEl) valueEl.textContent = Number(value).toFixed(1);
-        });
+    document.getElementById('menu-camera-bounce-toggle').onchange = event => {
+        this._pending.graphics.menuCameraBounce = event.target.checked;
         this._markDirty();
     };
 

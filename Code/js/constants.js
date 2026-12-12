@@ -1,7 +1,7 @@
 // VoidHop Constants & Configuration
 const VOIDHOP = {
     VERSION: '1.0.0',
-    BUILD_VERSION: 57, // Server-enforced client build; increment on every production rollout.
+    BUILD_VERSION: 58, // Server-enforced client build; increment on every production rollout.
 
 RARITY: {
     common:    { label: 'Common',    color: '#aaaaaa', glow: 'rgba(170,170,170,0.4)', border: 'rgba(170,170,170,0.4)' },
@@ -194,7 +194,7 @@ const VoidHopEvents = (() => {
 
 const SaveData = {
     KEY: 'voidhop_save',
-    CURRENT_VERSION: 8,
+    CURRENT_VERSION: 9,
 
     defaults() {
         return {
@@ -227,8 +227,9 @@ const SaveData = {
                 spectrumBarWidth: 0.5,
                 spectrumFps: 60,
                 menuCameraZoomSpeed: 16,
-                menuCameraZoomIntensity: 5,
-                menuCameraZoomMax: 3,
+                menuCameraZoomIntensity: 0.5,
+                menuCameraZoomMax: 2.7,
+                menuCameraBounce: true,
             },
             controls: {
                 left: 'ArrowLeft',

@@ -506,42 +506,39 @@ _updateSceneDynamics(dt) {
     const audioDrive = Math.max(0, Number(this._cameraAudioDrive) || 0);
     const beatPulse = Math.max(0, Number(this._cameraBeatPulse) || 0);
 
-    // These preserve the original working zoom curve. The maximum setting
-    // only caps how far the camera can move; it does not alter the pulse.
+    // Fixed menu-camera response. Only the on/off preference is user-adjustable.
     const graphics = this.saveData?.graphics || {};
-    const readZoomSetting = (key, fallback, min, max) => {
-        const value = Number(graphics[key]);
-        return Number.isFinite(value)
-            ? Math.max(min, Math.min(max, value))
-            : fallback;
-    };
-    const zoomSpeed = readZoomSetting('menuCameraZoomSpeed', 16, 1, 30);
+    const cameraBounceEnabled = graphics.menuCameraBounce !== false;
+    const zoomSpeed = 16;
     const minZoomDistance = 0.5;
-    const zoomPower = readZoomSetting('menuCameraZoomIntensity', 5, 0, 10);
-    const maxZoomDistance = readZoomSetting('menuCameraZoomMax', 3, 0, 10);
+    const zoomPower = 0.5;
+    const maxZoomDistance = 2.7;
 
     if (this._camera && this._cameraBasePosition) {
-        const pulseTarget = Math.max(0, Math.max(audioDrive, beatPulse));
-        const currentPulse = Number.isFinite(this._cameraPulse) ? this._cameraPulse : 0;
-
-        if (!Number.isFinite(zoomSpeed) || zoomSpeed <= 0) {
-            this._cameraPulse = pulseTarget;
-        } else {
+        if (cameraBounceEnabled) {
+            const pulseTarget = Math.max(0, Math.max(audioDrive, beatPulse));
+            const currentPulse = Number.isFinite(this._cameraPulse) ? this._cameraPulse : 0;
             const alpha = 1 - Math.exp(-safeDt * zoomSpeed);
             this._cameraPulse = currentPulse + (pulseTarget - currentPulse) * alpha;
+
+            const rawZoomDistance = this._cameraPulse * zoomPower;
+            const zoomDistance = Math.min(
+                maxZoomDistance,
+                Math.max(Math.minZoomDistance, rawZoomDistance)
+            );
+            this._camera.setPosition(
+                this._cameraBasePosition.x,
+                this._cameraBasePosition.y,
+                this._cameraBasePosition.z - zoomDistance
+            );
+        } else {
+            this._cameraPulse = 0;
+            this._camera.setPosition(
+                this._cameraBasePosition.x,
+                this._cameraBasePosition.y,
+                this._cameraBasePosition.z
+            );
         }
-
-        const rawZoomDistance = this._cameraPulse * zoomPower;
-        const zoomDistance = Math.min(
-            maxZoomDistance,
-            Math.max(Math.min(minZoomDistance, maxZoomDistance), rawZoomDistance)
-        );
-
-        this._camera.setPosition(
-            this._cameraBasePosition.x,
-            this._cameraBasePosition.y,
-            this._cameraBasePosition.z - zoomDistance
-        );
         if (this._camera.camera && this._cameraBaseFov !== undefined) {
             this._camera.camera.fov = this._cameraBaseFov;
         }
