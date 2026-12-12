@@ -506,19 +506,10 @@ _updateSceneDynamics(dt) {
     const audioDrive = Math.max(0, Number(this._cameraAudioDrive) || 0);
     const beatPulse = Math.max(0, Number(this._cameraBeatPulse) || 0);
 
-    // These preserve the original working zoom curve. The maximum setting
-    // only caps how far the camera can move; it does not alter the pulse.
-    const graphics = this.saveData?.graphics || {};
-    const readZoomSetting = (key, fallback, min, max) => {
-        const value = Number(graphics[key]);
-        return Number.isFinite(value)
-            ? Math.max(min, Math.min(max, value))
-            : fallback;
-    };
-    const zoomSpeed = readZoomSetting('menuCameraZoomSpeed', 16, 1, 30);
-    const minZoomDistance = 0.5;
-    const zoomPower = readZoomSetting('menuCameraZoomIntensity', 5, 0, 10);
-    const maxZoomDistance = readZoomSetting('menuCameraZoomMax', 3, 0, 10);
+    // Tune these three values to shape the zoom feel:
+    const zoomSpeed = 10;       // How fast it chases the target (higher = snappier)
+    const minZoomDistance = 0.2;  // Minimum zoom offset from _cameraBasePosition.z
+    const zoomPower = 3;        // Multiplier on pulse strength (higher = stronger zoom)
 
     if (this._camera && this._cameraBasePosition) {
         const pulseTarget = Math.max(0, Math.max(audioDrive, beatPulse));
@@ -532,10 +523,7 @@ _updateSceneDynamics(dt) {
         }
 
         const rawZoomDistance = this._cameraPulse * zoomPower;
-        const zoomDistance = Math.min(
-            maxZoomDistance,
-            Math.max(Math.min(minZoomDistance, maxZoomDistance), rawZoomDistance)
-        );
+        const zoomDistance = Math.max(minZoomDistance, rawZoomDistance);
 
         this._camera.setPosition(
             this._cameraBasePosition.x,
