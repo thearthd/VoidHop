@@ -257,7 +257,11 @@ async _fetchAudioBlob(src) {
                 const requestUrl = urls[index];
                 const controller = new AbortController();
                 this._fetchControllers.add(controller);
-                const timeout = setTimeout(() => controller.abort(), 30000);
+                let timedOut = false;
+                const timeout = setTimeout(() => {
+                    timedOut = true;
+                    controller.abort();
+                }, 30000);
                 try {
                     const response = await fetch(requestUrl, {
                         method: 'GET',
@@ -276,14 +280,20 @@ async _fetchAudioBlob(src) {
                     }
                     return objectUrl;
                 } catch (error) {
-                    if (this._shutdown || error?.name === 'AbortError') {
+                    if (this._shutdown) {
                         const cancelled = new Error('Audio loading was cancelled.');
                         cancelled.name = 'AbortError';
                         throw cancelled;
                     }
-                    lastError = error instanceof Error ? error : new Error(String(error));
+                    lastError = timedOut
+                        ? new Error(`Audio request timed out after 30 seconds: ${requestUrl}`)
+                        : (error instanceof Error ? error : new Error(String(error)));
                     if (index === 0 && urls.length > 1) {
                         console.warn(`[VoidHop Audio] jsDelivr request failed; trying GitHub Raw for ${src}.`, lastError);
+                    } else if (error?.name === 'AbortError' && !timedOut) {
+                        const cancelled = new Error('Audio loading was cancelled.');
+                        cancelled.name = 'AbortError';
+                        throw cancelled;
                     }
                 } finally {
                     clearTimeout(timeout);

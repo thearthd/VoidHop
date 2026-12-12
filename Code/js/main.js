@@ -622,6 +622,10 @@ window.addEventListener('voidhopSessionExpired', shutdownForExpiredSession);
 
 function showMenu() {
     if (isSessionTerminating()) return;
+    // A previous screen/session transition may have stopped the shared audio
+    // manager. Re-enable it only after confirming this is not a hard session
+    // shutdown; showMenu is a normal app entry point.
+    audio.resumeFromShutdown?.();
 
     // Cleanup previous scene
     if (currentGame) {
@@ -728,6 +732,8 @@ window._voidhopApp.currentGame = null;
 let _startGamePromise = null;
 async function startGame() {
     if (isSessionTerminating()) return { ok: false, cancelled: true };
+    // Keep the shared audio manager alive across repeated runs.
+    audio.resumeFromShutdown?.();
     if (_startGamePromise) return _startGamePromise;
     if (!versionPolicyState && navigator.onLine !== false) await refreshClientVersionPolicy();
     if (isSessionTerminating()) return { ok: false, cancelled: true };
