@@ -1,7 +1,7 @@
 // VoidHop Constants & Configuration
 const VOIDHOP = {
     VERSION: '1.0.0',
-    BUILD_VERSION: 58, // Server-enforced client build; increment on every production rollout.
+    BUILD_VERSION: 59, // Server-enforced client build; increment on every production rollout.
 
 RARITY: {
     common:    { label: 'Common',    color: '#aaaaaa', glow: 'rgba(170,170,170,0.4)', border: 'rgba(170,170,170,0.4)' },

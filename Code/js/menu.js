@@ -574,18 +574,10 @@ _setupScene(assets) {
     this._entities.push(cam);
     this._camera = cam;
 
-// WITH THIS:
-const postFxEnabled = !this.saveData.graphics || this.saveData.graphics.cameraFrame !== false;
-if (postFxEnabled) {
-    try {
-        const cameraFrame = new pc.CameraFrame(this.app, cam.camera);
-        cameraFrame.bloom.enabled   = true;
-        cameraFrame.bloom.intensity = 0.08;
-        cameraFrame.bloom.blurLevel = 1;
-        cameraFrame.update();
-        this._cameraFrame = cameraFrame;
-    } catch(e) { console.warn('Bloom unavailable', e); }
-}
+// Keep the menu's main render path on the standard PlayCanvas camera.
+// The optional CameraFrame post-processing path can produce a black canvas
+// on some browser/GPU combinations while the HTML menu remains visible.
+this._cameraFrame = null;
 
     // Neutral studio key, soft front fill, and restrained cyan/violet rims.
     this.app.scene.ambientLight = new pc.Color(0.24, 0.25, 0.33);
